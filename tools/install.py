@@ -1,6 +1,7 @@
 """The last part of installing, the same on every system: the `ltk` command, the skill for coding agents, and a look at whether drawing and the voice work.
 install.sh and install.ps1 run this with the project's own Python. Safe to run again. --no-skill leaves the agents alone."""
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -43,6 +44,9 @@ def skill():
                 continue
             shutil.rmtree(to)       # an earlier copy of the one here
         shutil.copytree(ROOT / "plugin" / "skills" / "ltk", to)
+        if folder != ".claude":     # Claude Code shows this line while you type. It isn't in the common format, and Codex's own check refuses it
+            guide, text = to / "SKILL.md", (to / "SKILL.md").read_text(encoding="utf-8")
+            guide.write_text(re.sub(r"(?m)^argument-hint:.*\n", "", text, count=1), encoding="utf-8", newline="\n")
         print(f"skill   -> {to}  ({who})")
 
 

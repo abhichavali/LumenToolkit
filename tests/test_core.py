@@ -1355,6 +1355,8 @@ def the_skill_works_in_any_agent():
         m.skill()
         for to in (a, b):
             assert sorted(x.name for x in to.iterdir()) == sorted(x.name for x in src.iterdir()), to
+        keys = [re.findall(r"(?m)^([\w-]+):", (to / "SKILL.md").read_text(encoding="utf-8").split("---\n")[1]) for to in (a, b)]
+        assert keys == [["name", "description", "argument-hint"], ["name", "description"]], keys
         (b / "SKILL.md").write_text("---\nname: other\n---\n")
         m.skill()
         assert "name: other" in (b / "SKILL.md").read_text() and "holds something else" in out.getvalue()

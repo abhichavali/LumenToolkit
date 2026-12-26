@@ -6,7 +6,7 @@ argument-hint: <topic, or a path to notes/paper> [--minutes N] [--out DIR] [--sc
 
 # Make a video with LTK
 
-Request: `$ARGUMENTS` (if no request stands here, it's what the user just asked for). Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/` (`~/Videos/LTK/<slug>/` on Windows and Linux). One file, `<slug>.py`, holds the whole video:
+Request: `$ARGUMENTS` (if no request stands here, it's what the user just asked for; it may hold `--minutes N`, `--out DIR`, `--script-only`, `--site`). Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/` (`~/Videos/LTK/<slug>/` on Windows and Linux). One file, `<slug>.py`, holds the whole video:
 narration and picture together. You write it, `ltk check` reads it back to you in a second, `ltk render` makes the mp4.
 
 The time goes into two things: having an idea worth watching, and typing the file once. Everything else is seconds. So think hard about the

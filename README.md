@@ -40,7 +40,7 @@ There is no LaTeX, ffmpeg or Python to install first. That gives you a private P
 | Gemini CLI and others | `Use the ltk skill: why the harmonic series diverges, 5 minutes` |
 
 The installer puts the skill in `~/.claude/skills` for Claude Code and in `~/.agents/skills`, where the others look. An agent that looks somewhere else needs a copy of
-[`plugin/skills/ltk`](plugin/skills/ltk) there. If yours runs commands in a sandbox, let `ltk` run outside it: it uses the graphics card, and keeps its voice and its cache in `~/.cache/ltk`.
+`~/.agents/skills/ltk` there. If yours runs commands in a sandbox, let `ltk` run outside it: it uses the graphics card, and keeps its voice and its cache in `~/.cache/ltk`.
 
 A voice is included. To use another one, or your own, see [Voice](#voice).
 
