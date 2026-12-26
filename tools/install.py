@@ -1,5 +1,5 @@
-"""The last part of installing, the same on every system: the `ltk` command, the skill for Claude Code, and a look at whether drawing and the voice work.
-install.sh and install.ps1 run this with the project's own Python. Safe to run again. --no-skill leaves Claude Code alone."""
+"""The last part of installing, the same on every system: the `ltk` command, the skill for coding agents, and a look at whether drawing and the voice work.
+install.sh and install.ps1 run this with the project's own Python. Safe to run again. --no-skill leaves the agents alone."""
 import os
 import shutil
 import sys
@@ -27,14 +27,23 @@ def command():
                                               f'";{there}", "User")' if WINDOWS else f': export PATH="{there}:$PATH" in your shell\'s startup file'))
 
 
+AGENTS = {".claude": "Claude Code", ".agents": "Codex, Cursor, Gemini CLI and others"}      # folders in the home folder, and who looks there
+
+
 def skill():
-    to = Path.home() / ".claude" / "skills" / "ltk"
-    if to.is_symlink():
-        to.unlink()
-    elif to.exists():
-        shutil.rmtree(to)       # this folder is a copy of the one here, and nothing else
-    shutil.copytree(ROOT / "plugin" / "skills" / "ltk", to)
-    print("skill   ->", to)
+    for folder, who in AGENTS.items():
+        to = Path.home() / folder / "skills" / "ltk"
+        if to.is_symlink():
+            to.unlink()
+        elif to.exists():
+            guide = to / "SKILL.md"
+            ours = "\nname: ltk\n" in guide.read_text(encoding="utf-8") if guide.exists() else not any(to.iterdir())
+            if not ours:
+                print(f"skill   -> {to} holds something else, so it stays as it is. Move it away and run this again")
+                continue
+            shutil.rmtree(to)       # an earlier copy of the one here
+        shutil.copytree(ROOT / "plugin" / "skills" / "ltk", to)
+        print(f"skill   -> {to}  ({who})")
 
 
 def drawing():

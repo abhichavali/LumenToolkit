@@ -1336,6 +1336,31 @@ def every_name_in_the_api_exists():
 
 
 @case
+def the_skill_works_in_any_agent():
+    """The format all of them read (agentskills.io), and an installer that puts it where they look and leaves other people's folders alone."""
+    import importlib.util as u
+    from pathlib import Path
+    from unittest import mock
+    src = Path(ROOT, "plugin", "skills", "ltk")
+    head = dict(ln.split(": ", 1) for ln in (src / "SKILL.md").read_text(encoding="utf-8").split("---\n")[1].strip().split("\n"))
+    assert head["name"] == src.name and 0 < len(head["description"]) <= 1024, head
+    assert not [v for v in head.values() if ": " in v or " #" in v or v[0] in "[{&*!|>%@`\"'"], "strict YAML readers drop a skill for this"
+    spec = u.spec_from_file_location("ltk_install", os.path.join(ROOT, "tools", "install.py"))
+    m = u.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    with tempfile.TemporaryDirectory() as d, mock.patch.object(m.Path, "home", lambda: Path(d)), contextlib.redirect_stdout(io.StringIO()) as out:
+        a, b = (Path(d, x, "skills", "ltk") for x in (".claude", ".agents"))
+        m.skill()
+        (a / "old.md").write_text("from an earlier version")
+        m.skill()
+        for to in (a, b):
+            assert sorted(x.name for x in to.iterdir()) == sorted(x.name for x in src.iterdir()), to
+        (b / "SKILL.md").write_text("---\nname: other\n---\n")
+        m.skill()
+        assert "name: other" in (b / "SKILL.md").read_text() and "holds something else" in out.getvalue()
+
+
+@case
 def every_name_in_the_other_guides_exists():
     import ltk.recipes as recipes
     known = set(dir(ltk)) | {"Z"}

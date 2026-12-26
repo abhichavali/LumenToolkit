@@ -6,7 +6,7 @@ argument-hint: <topic, or a path to notes/paper> [--minutes N] [--out DIR] [--sc
 
 # Make a video with LTK
 
-Request: `$ARGUMENTS`. Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/` (`~/Videos/LTK/<slug>/` on Windows and Linux). One file, `<slug>.py`, holds the whole video:
+Request: `$ARGUMENTS` (if no request stands here, it's what the user just asked for). Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/` (`~/Videos/LTK/<slug>/` on Windows and Linux). One file, `<slug>.py`, holds the whole video:
 narration and picture together. You write it, `ltk check` reads it back to you in a second, `ltk render` makes the mp4.
 
 The time goes into two things: having an idea worth watching, and typing the file once. Everything else is seconds. So think hard about the
@@ -17,7 +17,12 @@ files in one command), numbers and recipes, the file with its first check, look 
 knows only the prerequisites should follow every step without pausing to rebuild one. A longer video is fine if the time goes into explaining, and not if it goes into covering more. When something has to go, drop
 a side idea and never the explanation of one that stays.
 
-Setup check: `command -v ltk || ~/Code/LTK/install.sh`.
+Setup check: `ltk --help`. If there's no such command, get LTK, with the user's yes: `git clone -b ltk https://github.com/abhichavali/ManimToolkit.git ~/LTK`, then `~/LTK/install.sh`
+(Windows: `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder). If it's installed but not on the PATH, it's `~/.local/bin/ltk`.
+
+This guide is for any coding agent that can run commands and look at pictures. "Read" a board or a sheet means: open that file as an image, with whatever tool you have for it, and really look. If your commands run
+in a sandbox (Codex, Gemini CLI, Cursor), `ltk` needs three things from outside it: to write to the video's folder and `~/.cache/ltk`, the graphics card, and the network once, for the voice. When one is refused,
+ask the user to let `ltk` run outside the sandbox, or put the video in the folder you're working in. Don't work around it by drawing the video with something else.
 
 ## 1. Find the idea (this is the video)
 
@@ -95,8 +100,8 @@ The old text must stand in the file once (`<<<< all` changes every place). `firs
 After that, `check` and `edit` put only the pictures you haven't seen on one sheet, `new.jpg`: Read that, not the boards again. Two rounds is normal. `ltk still <slug>.py 'scene@phrase' 'scene@12.5'`
 draws other moments, several in one image: for a motion you're unsure of, not to go through the video once more.
 
-For a video that matters, have one fresh agent read the words alone (`ltk script`): it takes two minutes and finds things you can't see. Tell it what the viewer knows, and ask for every place where it had to fill in a step
-itself, and for the main idea explained back in its own words. What it gets wrong or leaves vague, the script didn't explain.
+For a video that matters, have one fresh agent (a subagent, or a new session) read the words alone (`ltk script`): it takes two minutes and finds things you can't see. Tell it what the viewer knows, and ask for every place where it had to fill in a step
+itself, and for the main idea explained back in its own words. What it gets wrong or leaves vague, the script didn't explain. If you can't start one, read the words once more yourself, as that viewer.
 
 ## 4. Render
 

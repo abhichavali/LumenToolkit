@@ -694,6 +694,10 @@ def main(argv=None):
     except FileNotFoundError as e:
         _say(str(e))
         return 1
+    except PermissionError as e:    # many coding agents run commands in a sandbox that allows writing in the project's folder only
+        _say(f"LTK may not write to {e.filename}. If your commands run in a sandbox, ask the user to let `ltk` run outside it: it keeps the voice and "
+             "its cache in ~/.cache/ltk (or in $LTK_CACHE), and draws on the graphics card")
+        return 1
     except NoVoice as e:
         _say(str(e))
         return 1

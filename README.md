@@ -31,11 +31,16 @@ cd LumenToolkit
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-There is no LaTeX, ffmpeg or Python to install first. That gives you a private Python, the `ltk` command, a voice, and a skill for [Claude Code](https://claude.com/claude-code). Then ask for a video there:
+There is no LaTeX, ffmpeg or Python to install first. That gives you a private Python, the `ltk` command, a voice, and a skill for your coding agent. Then ask for a video there:
 
-```
-/ltk why the harmonic series diverges --minutes 5
-```
+| In | Type |
+|---|---|
+| [Claude Code](https://claude.com/claude-code), Cursor | `/ltk why the harmonic series diverges --minutes 5` |
+| Codex | `$ltk why the harmonic series diverges --minutes 5` |
+| Gemini CLI and others | `Use the ltk skill: why the harmonic series diverges, 5 minutes` |
+
+The installer puts the skill in `~/.claude/skills` for Claude Code and in `~/.agents/skills`, where the others look. An agent that looks somewhere else needs a copy of
+[`plugin/skills/ltk`](plugin/skills/ltk) there. If yours runs commands in a sandbox, let `ltk` run outside it: it uses the graphics card, and keeps its voice and its cache in `~/.cache/ltk`.
 
 A voice is included. To use another one, or your own, see [Voice](#voice).
 

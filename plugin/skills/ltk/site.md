@@ -15,7 +15,7 @@ finish a derivation, spot the error, explain why in a sentence. The prompt is on
 **Guide.** `ltk guide` writes a `guide.md` template, then turns the filled one into `web/guide.html` (prints to PDF from the browser).
 `## Checkpoint 1.2: Title`, the statement (stands alone, same notation as the video), `Hint:` (points at the idea, never does the step),
 `Solution:` (why this approach, the work, a check). Then 3-5 problems for after the video: one that changes the worked example, a few with one real
-"aha" step, one stretch. No plug-and-chug. Assert every answer in Python, then have a fresh agent solve the statements cold, without hints.
+"aha" step, one stretch. No plug-and-chug. Assert every answer in Python, then have a fresh agent (a subagent, or a new session) solve the statements cold, without hints.
 
 **Quiz.** `quiz.json` next to the video file: `{"title", "minutes", "questions": [{"id", "ch", "topic", "q", "choices", "answer": index, "why", "ep": video name}],
 "exams": [{"title", "ids"}]}`. `$math$` is typeset in `q`, `choices` and `why`. Wrong choices come from real misconceptions, `why` says what goes wrong with the tempting one, and `exams` makes timed sets.
