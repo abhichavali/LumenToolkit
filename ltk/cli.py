@@ -216,9 +216,9 @@ def check(a):
         _say(f"pictures: {len(run)} scenes in a row are graphs or bars ({', '.join(run)}). In one of them, draw what the numbers are about (the crowd, the coin, the nerve) and let the graph follow it")
     if slow:
         _say(slow)
-    long, most = "", (a.max or 8) * 60
+    long, most = "", (a.max or 10) * 60
     if v.duration > most + (5 if a.max else 30) and words and not a.scene:
-        long = (f". Over {f'{a.max:g} minutes' if a.max else 'the default 5-8 minutes'} by about {round((v.duration - most) * words / v.duration, -1):.0f} words: "
+        long = (f". Over {f'{a.max:g} minutes' if a.max else 'the default 7-10 minutes'} by about {round((v.duration - most) * words / v.duration, -1):.0f} words: "
                 f"{'' if a.max else 'unless asked for more, '}cut the idea the ending needs least, and keep the reasons")
     if any(b.clip.draft for s in v.scenes for b in s.beats):
         long = " (the real voice may differ by 2% or so)" + long

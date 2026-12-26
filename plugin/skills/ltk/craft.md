@@ -15,7 +15,7 @@ down in the next line is neither.
 only on its width." Then go and look for it. This is how an idea becomes something they could have thought of, a second before you say it. Never leave this one out.
 **Work for the viewer.** One thing to predict before a reveal, and one thing to try on their own, with a hint that makes it possible.
 **Where the time goes.** Name the step a viewer couldn't redo tomorrow and give it a third of the video: on the smallest numbers, then why those numbers
-weren't special, then in letters. Pay for it by telling something else instead of deriving it. Repeats go fast.
+weren't special, then in letters. Pay for it with a longer video or by leaving a side idea out, not by rushing another step they need. Repeats go fast.
 **One evolving picture.** Find the diagram that can carry the whole argument, then add, stretch, dim, slice, tilt. Each algebra step gets a visible partner. What you opened with is on screen, large, when the key idea lands.
 **A planted mystery.** Something already in the shot that you admit you haven't explained. Pay it off later with the same object, in the same place.
 **Small to general.** The smallest case with the full structure. Force the general rule by breaking a convenience (load the dice). Swap numbers for letters in place.
@@ -25,6 +25,29 @@ weren't special, then in letters. Pay for it by telling something else instead o
 furthest, and drive the parameter so the surprise takes the time. Then leave 3-5 s alone, and afterwards say what it means and what's still odd about it.
 **The end.** Choose one: the same idea at work in a second field, with its own numbers; the assumption you leaned on, and what happens without it; a problem
 to take away; the opening picture, read differently. Stop on the last useful sentence, not the most quotable. The assumption is everyone's first choice, so take it only if the other three are worse.
+
+## Explaining it
+This part isn't a choice: every video does all of it. At any moment the viewer can say what we're trying to find out and how this step helps. The usual failure is a script where every line is
+true and the viewer has to work out for themselves why it follows and why it matters.
+
+**Why it matters comes first.** In the opening or right after it, one concrete case: who was stuck, what they needed, what goes wrong without it. Half a minute to a minute, on the picture. A list of applications isn't a reason.
+**Once around each idea.** What we need it for; what it is, in plain words, on the picture; the small example, with its numbers; why it's true; what we can do now that we couldn't a minute ago.
+A small idea gets that in three or four sentences, the slow step gets whole scenes. Vary the order, so it never sounds like a form being filled in.
+**No missing steps.** You know this too well to feel the gaps. When a line leans on something from school, remind them in half a sentence ("two points fix a line, and in the same way three fix a parabola").
+When two steps got merged because they're obvious to you, pull them apart.
+**A formula gets read.** Say what it claims, then what each part is doing there, then what happens when one part gets large or goes to zero, then put the example's numbers in and see that it comes out right.
+**Where we are.** After a dense stretch, pull back to the whole picture and say what we were after, what we've got and what's missing: "So we can test one guess quickly. What we still can't do is say which guess to try first."
+**Where it stops.** The condition it needs, and the misreading most people walk away with, each said at the place where it matters.
+**What padding is.** History, praise, announcements, side results, the same thing again from the same angle. To test a sentence, take it out: if the viewer loses a reason, a meaning, an example or their place, it stays.
+
+The same step, thin and then explained, with a square whose side grows a little:
+- Thin: "The square grows by two x d x, plus d x squared, which we can ignore, so the derivative is two x."
+- Explained: "We'd like to know how much area this square gains when its side gets a tiny bit longer. What's new is these two thin strips, and this little corner where they meet. Suppose the side is three, and it grows
+  by a hundredth. Each strip is three long and a hundredth wide, so the two of them add six hundredths, while the corner adds one ten-thousandth. Now make the growth ten times smaller. The strips shrink ten times, but the
+  corner is small in both directions, and it shrinks a hundred times. That's what lets us forget it: the finer we look, the less of the new area it is. What's left is two strips, each as long as the side, and that's
+  all the two x is saying. At three, the area grows six times as fast as the side does."
+
+That's a minute instead of ten seconds, and it's the version a viewer could explain to someone else the next day.
 
 ## How it sounds
 One person thinking aloud to a friend, pointing at the picture, who enjoys this and is honest about what's only roughly true. For example:
