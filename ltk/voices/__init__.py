@@ -124,12 +124,14 @@ def saved() -> dict:
 
 def save(name="", entry=None, use=False):
     """Remember a voice. `use`: speak with it from now on; with no name, with the built-in one again."""
+    global _now
     d = _json("voices.json")
     if entry is not None:
         d.setdefault("voices", {})[name] = entry
     if use:
         d["use"] = name
     _write("voices.json", d)
+    _now = None     # the file's time alone won't show it: on Windows two of them within 16 ms get the same
 
 
 def key(place) -> str:

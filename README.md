@@ -19,14 +19,14 @@ background while you keep working. Mathematics is its home ground; physics, chem
 macOS or Linux:
 
 ```bash
-git clone https://github.com/abhichavali/LumenToolkit.git
+git clone -b ltk https://github.com/abhichavali/LumenToolkit.git
 cd LumenToolkit && ./install.sh
 ```
 
 Windows:
 
 ```powershell
-git clone https://github.com/abhichavali/LumenToolkit.git
+git clone -b ltk https://github.com/abhichavali/LumenToolkit.git
 cd LumenToolkit
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```

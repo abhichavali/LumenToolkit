@@ -17,7 +17,7 @@ files in one command), numbers and recipes, the file with its first check, look 
 knows only the prerequisites should follow every step without pausing to rebuild one. A longer video is fine if the time goes into explaining, and not if it goes into covering more. When something has to go, drop
 a side idea and never the explanation of one that stays.
 
-Setup check: `ltk --help`. If there's no such command, get LTK, with the user's yes: `git clone -b ltk https://github.com/abhichavali/ManimToolkit.git ~/LTK`, then `~/LTK/install.sh`
+Setup check: `ltk --help`. If there's no such command, get LTK, with the user's yes: `git clone -b ltk https://github.com/abhichavali/LumenToolkit.git ~/LTK`, then `~/LTK/install.sh`
 (Windows: `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder). If it's installed but not on the PATH, it's `~/.local/bin/ltk`.
 
 This guide is for any coding agent that can run commands and look at pictures. "Read" a board or a sheet means: open that file as an image, with whatever tool you have for it, and really look. If your commands run

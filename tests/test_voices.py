@@ -188,6 +188,16 @@ def test_which_voice():
 
 
 @clean
+def test_two_choices_at_the_same_moment():
+    """Windows gives files written within 16 ms the same time."""
+    path = os.path.join(voices.folder(), "voices.json")
+    for name in ("one", "two"):
+        voices.save(name, {"kind": "server", "url": f"http://127.0.0.1:1/{name}"}, use=True)
+        os.utime(path, (1e9, 1e9))
+        assert voices.get().name == name
+
+
+@clean
 def test_the_first_model_stays():
     """With nothing chosen, a new computer gets the 31M model, which needs no account; one that has the 13M keeps it, also after trying the 31M."""
     assert voices.get().name == "phonon-31m/Zoey" and voices.get("Hugh").name == "phonon-31m/Hugh"
