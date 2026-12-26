@@ -2,9 +2,10 @@
 
     letters, doubt = align(wav, "Now flip the list.")   # 24 kHz mono -> [(index in the text, start, end), ...] in seconds
 
-Phonon gives audio and no word times, so this finds them: a small network (168,000 numbers, `assets/align.npz`) scores every
-10 ms of sound against every letter in its context, and the best path through the text, in order, gives each letter its place.
-It was trained for LTK on Phonon's own speech in 30 voices, and tested on recordings it had never heard (docs/INTERNALS.md).
+Most voices give audio and no word times, so this finds them: a small network (168,000 numbers) scores every 10 ms of sound
+against every letter in its context, and the best path through the text, in order, gives each letter its place. There are two,
+trained for LTK on Phonon's speech: `assets/align.npz` for Phonon itself, and `assets/align_wide.npz`, which heard that speech bent
+in many ways, for every other voice. How well each does on voices it had never heard: docs/INTERNALS.md.
 """
 from __future__ import annotations
 
@@ -12,16 +13,16 @@ import os
 
 SR, HOP = 24000, 240
 SYMBOLS = " ,.?!^'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"  # numbered from 1; capitals: letters said by name
-_net = None
+WIDE_LATE = 0.008       # align_wide.npz is this much later than align.npz, measured on voices it was trained on
+_nets = {}
 
 
-def _load():
-    global _net
-    if _net is None:
+def _load(name):
+    if name not in _nets:
         import numpy as np
-        with np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "align.npz")) as z:
-            _net = {k: z[k].astype(np.float32) for k in z.files}
-    return _net
+        with np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name + ".npz")) as z:
+            _nets[name] = {k: z[k].astype(np.float32) for k in z.files}
+    return _nets[name]
 
 
 def _symbols(text):
@@ -56,11 +57,11 @@ def _features(wav):
     return ((y - y.mean(0)) / 3).astype(np.float32)
 
 
-def _scores(x, ids):
+def _scores(x, ids, name="align"):
     """How well each row of sound fits each symbol."""
     import numpy as np
     from scipy.special import erf
-    net = _load()
+    net = _load(name)
 
     def layer(x, name, bend=True):
         w = net[name + ".weight"]
@@ -107,20 +108,21 @@ def _path(s, gap):
     return out
 
 
-def align(wav, text):
+def align(wav, text, wide=False):
     """[(index in `text`, start, end)] for each letter that is spoken, in order, and a doubt: how much better the sound of
     some 0.2 s would fit elsewhere in the text. Over 5, words are probably repeated, missing or wrong.
-    `text` is what the voice was given to read."""
+    `text` is what the voice was given to read, spelled as it sounds. `wide`: the voice isn't Phonon."""
     import numpy as np
     symbols, own = _symbols(text)
     x = _features(np.asarray(wav, np.float32))
     if len(x) < len(symbols):
-        raise RuntimeError(f"align: {len(wav) / SR:.2f} s of sound is too short for {text!r}")
-    fit = _scores(x, np.array([SYMBOLS.index(c) + 1 for c in symbols]))
+        raise ValueError(f"align: {len(wav) / SR:.2f} s of sound is too short for {text!r}")
+    fit = _scores(x, np.array([SYMBOLS.index(c) + 1 for c in symbols]), "align_wide" if wide else "align")
     quiet = _quiet(x)
     fit -= 3 * quiet[:, None] * np.array([c.isalpha() for c in symbols])
     at = _path(fit, np.array([c == " " for c in symbols]))
     lost = np.where(quiet, 0, fit.max(1) - fit[np.arange(len(at)), at])
     doubt = float(np.convolve(lost, np.ones(20) / 20, "valid").max()) if len(lost) >= 20 else 0.0
     first, last = np.searchsorted(at, range(len(own))), np.searchsorted(at, range(len(own)), "right")
-    return [(i, float(first[k]) * HOP / SR, float(last[k]) * HOP / SR) for k, i in enumerate(own) if i >= 0], doubt
+    late = WIDE_LATE if wide else 0.0
+    return [(i, max(0.0, float(first[k]) * HOP / SR - late), max(0.01, float(last[k]) * HOP / SR - late)) for k, i in enumerate(own) if i >= 0], doubt

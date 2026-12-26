@@ -57,7 +57,8 @@ class Tex(Mob):
     """TeX in Computer Modern. t2c colors parts; eq["x^2"] is a group of every occurrence, eq["x^2"][0] the first."""
     kind = staticmethod(mathtex.typeset)
 
-    def __init__(self, *tex, font_size=48, color=WHITE, t2c=None, isolate=None, **kw):
+    def __init__(self, *tex, font_size=48, color=WHITE, t2c=None, isolate=None, tex_to_color_map=None, **kw):
+        t2c = t2c or tex_to_color_map
         self.tex = " ".join(tex)
         super().__init__()
         self.layout = self._set(self.tex)
@@ -587,8 +588,9 @@ class _Frame2D(Mob):
 class NumberLine(_Frame2D):
     def __init__(self, x_range=(-8, 8, 1), width=None, unit_size=1.0, color=GREY_B, stroke_width=2.0, tick_size=0.1,
                  include_ticks=True, include_numbers=False, include_tip=False, numbers_to_exclude=(), font_size=24, rotation=0.0,
-                 num_decimal_places=None, big_tick_numbers=(), line_to_number_direction=DOWN):
+                 num_decimal_places=None, big_tick_numbers=(), line_to_number_direction=DOWN, stroke_color=None, numbers_to_include=None):
         super().__init__()
+        color = color if stroke_color is None else stroke_color
         a, b, step = self.x_range = _rng(x_range)
         self.unit = width / (b - a) if width else unit_size
         self.rot = rotation
@@ -609,8 +611,8 @@ class NumberLine(_Frame2D):
         if rotation:
             self.rotate(rotation, about_point=ORIGIN)
         self.numbers = Group()
-        if include_numbers:
-            self.add_numbers(excluding=numbers_to_exclude)
+        if include_numbers or numbers_to_include is not None:
+            self.add_numbers(numbers_to_include, excluding=numbers_to_exclude)
 
     def number_to_point(self, x):
         x = np.asarray(x, float)
@@ -738,9 +740,10 @@ class Axes(_Frame2D):
     def i2gp(self, x, graph): return self.c2p(x, float(np.real(self._fn(graph)(x))))
     input_to_graph_point = i2gp
 
-    def get_area(self, graph, x_range=None, color=BLUE, opacity=0.5, graph2=None, n=301):
+    def get_area(self, graph, x_range=None, color=BLUE, opacity=0.5, graph2=None, n=301, bounded_graph=None):
         """Region between a graph (or function) and the x-axis, or between two graphs."""
         a, b = (x_range or getattr(graph, "x_range", None) or self.x_range)[:2]
+        graph2 = bounded_graph if graph2 is None else graph2      # Manim Community's name for it
         lo, hi = self.y_range[:2]
         x, y = self._sample(self._fn(graph), a, b, n)
         y0 = self._sample(self._fn(graph2), a, b, n)[1] if graph2 is not None else np.zeros_like(x)

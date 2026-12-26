@@ -1,7 +1,7 @@
 # 3D beyond the basics
 
 Read this when the third dimension is the reason the answer becomes visible: a cut, a shadow, a solid swept out of a curve, a flat thing that is one view of a deeper one.
-The basics are in API.md. Everything here is a method of `sp = Space()`, takes trackers or functions of them anywhere, and comes in with `FadeIn`, `ShowCreation` or `s.add`.
+The basics are in API.md. Everything here is a method of `sp = Space()`, takes trackers or functions of them for places, sizes and angles (`sphere(r, center=lambda: ..)`), and comes in with `FadeIn`, `ShowCreation` or `s.add`.
 
 ```python
 sp, x = Space(theta=-35*DEG, phi=66*DEG, center=(0, 0, 0)).shift(3*LEFT), ValueTracker(2.6)  # shift the whole Space to make room for 2D: it stays there as the camera turns
@@ -11,7 +11,7 @@ pic = sp.lift(cut, to=(3.6, .6), scale=1.3)                    # its true shape,
 s.play(FadeIn(sp.floor(6, z=-1.2)), FadeIn(ring), FadeIn(cut)); s.play(pic.go()); s.play(x.to(0), run_time=5)
 ```
 **A plane is always `normal=, at=`**: a direction, and a distance along it or a point on it. The same pair works for `slice`, `shadow`, `panel`, and `cut=(normal, at)` on any surface or curve.
-**Grow a solid**: `revolve(f, (a, b), axis="x"|"y"|"z")` (ShowCreation sweeps it round), `tube(f, (t0, t1), r=.08)` (r may be a function), `Rise(hill)` lifts a graph or columns off the floor.
+**Grow a solid**: `revolve(f, (a, b), axis="x"|"y"|"z")` (ShowCreation sweeps it round), `tube(f, (t0, t1), r=.08)` (r may be a function of t, or a tracker), `Rise(hill)` lifts a graph or columns off the floor.
 **From one to the other**: `surf.animate.become_surface(f2)` with the same (u, v) ranges: globe to map, sheet to tube. `solid("cube"|"dodecahedron"..)`, `net(name, fold=tracker)` (1 is closed),
 `polyhedron(V)` (hull of the points).
 **On a surface**: `surf.at(u, v)`, `.along(u, v)` (the two tangents), `.normal(u, v)`, `.slope(x, y)`, `.tangent_plane(u, v)`. They follow the surface while it morphs.

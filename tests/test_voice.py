@@ -1,5 +1,5 @@
-"""python tests/test_voice.py [name ...]   A stand-in engine checks timing and pauses; test_real needs the model and skips without it."""
-import importlib.util
+"""python tests/test_voice.py [name ...]   Phonon, the built-in voice: a stand-in checks timing and pauses; test_real needs the
+model and skips without it. Every other voice: test_voices.py."""
 import json
 import os
 import re
@@ -10,12 +10,13 @@ import warnings
 import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MODULE = os.environ.get("LTK_VOICE_PY") or os.path.join(HERE, "..", "ltk", "voice.py")
-sys.path.insert(0, os.path.join(HERE, ".."))  # voice.py looks for ltk.align
-spec = importlib.util.spec_from_file_location("ltk_voice_under_test", MODULE)
-V = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = V
-spec.loader.exec_module(V)
+sys.path.insert(0, os.path.join(HERE, ".."))
+os.environ.pop("LTK_VOICE_NAME", None)
+os.environ["XDG_CONFIG_HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp(prefix="ltk-voice-")     # the user's own choice of voice doesn't matter here
+from ltk import voice as V  # noqa: E402
+
+VOICE = "phonon-13m/Zoey"
+HERE_IS_IT = V.voices.get(VOICE).problem() == "" and V.voices.phonon.here("phonon-13m")
 V.CACHE_DIR = tempfile.mkdtemp(prefix="ltk-voice-")  # the real models, an empty clip cache
 
 
@@ -23,7 +24,7 @@ def said(text):
     return " ".join(t.say for t in V._tokens(text) if t.say)
 
 
-def stand_in(text, voice, seed):
+def stand_in(text, heard, voice, take):
     """A tone for each word, its letters spread evenly over it, and a silence after each mark."""
     import numpy as np
     out, letters, n = [np.zeros(480, np.float32)], [], 480
@@ -52,10 +53,10 @@ def with_stand_in(fn):
 
 
 def test_import_is_light():
-    code = ("import sys, time, importlib.util as u; s = u.spec_from_file_location('v', sys.argv[1]); m = u.module_from_spec(s);"
-            "sys.modules['v'] = m; t = time.process_time(); s.loader.exec_module(m); m.estimate('Flip the list.'); m.cached('x');"
-            "print(time.process_time() - t, [x for x in ('ptts', 'huggingface_hub', 'numpy') if x in sys.modules])")
-    out = subprocess.run([sys.executable, "-c", code, MODULE], capture_output=True, text=True, check=True).stdout
+    code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import ltk.scene; n = set(sys.modules); [sys.modules.pop(x) for x in n if x.startswith('ltk.voice')];"
+            "t = time.process_time(); import ltk.voice as m; m.estimate('Flip the list.'); m.cached('x');"
+            "print(time.process_time() - t, [x for x in ('ptts', 'huggingface_hub', 'urllib.request', 'ltk.voices.service') if x in set(sys.modules) - n])")
+    out = subprocess.run([sys.executable, "-c", code, os.path.join(HERE, "..")], capture_output=True, text=True, check=True).stdout
     secs, mods = out.split(" ", 1)
     assert mods.strip() == "[]", mods
     assert float(secs) < 0.15, secs  # CPU time, with slack for a busy machine
@@ -111,9 +112,9 @@ def test_what_the_model_reads():
     assert [w.text for w in clip.words] == ["Cooley", "and", "Tukey"]
     assert said("[Cooley](/kˈuli/) x") == "Cooley x"
     V.LEXICON["foo"] = "bar"
-    k = V._key("a foo", V.VOICE, 1.0)
+    k = V._key("a foo", VOICE, 1.0)
     V.LEXICON["foo"] = "baz"
-    assert V._key("a foo", V.VOICE, 1.0) != k  # a changed pronunciation is a new clip
+    assert V._key("a foo", VOICE, 1.0) != k  # a changed pronunciation is a new clip
     del V.LEXICON["foo"]
     for text in ("Word " * 400, "One, two. " * 90, "Hi."):
         toks = V._tokens(text)
@@ -125,7 +126,7 @@ def test_what_the_model_reads():
 def test_spans():
     s, own = V._script(V._tokens("The FFT is twenty-one times better"))
     assert s == "The FFT is twenty one times better."
-    wav, letters, _ = stand_in(s, None, 1)
+    wav, letters, _ = stand_in(s, s, None, 1)
     span = V._spans(own, letters)
     first = {i: letters[[k for k, _, _ in letters].index(own.index(i))][1] for i in span}
     assert len(span) == 7 and all(abs(span[i][0] + V.LAG - first[i]) < 1e-9 and span[i][1] > span[i][0] for i in span), span
@@ -170,7 +171,7 @@ def test_synth():
     seen = []
     clip, again = V.synth_many([TEXT, TEXT], progress=lambda i, n, c: seen.append((i, n)))
     assert seen == [(1, 2), (2, 2)] and clip.path == again.path and not clip.draft
-    assert V.cached(TEXT) == clip and V.synth(TEXT) == clip and V._tts is None  # a hit needs no model
+    assert V.cached(TEXT) == clip and V.synth(TEXT) == clip  # a hit needs no model
     assert V.cached(TEXT, speed=1.25) is None
     check_clip(TEXT)
     fast = V.synth(TEXT, speed=1.25)
@@ -182,9 +183,9 @@ def test_synth():
 def test_retries():
     good, tried = V._infer, []
 
-    def flaky(text, voice, seed):                # the first take drags one word for four seconds, the second repeats some
-        tried.append(seed)
-        wav, letters, doubt = good(text, voice, seed)
+    def flaky(text, heard, voice, take):         # the first take drags one word for four seconds, the second repeats some
+        tried.append(take)
+        wav, letters, doubt = good(text, heard, voice, take)
         drag = 4 * (len(tried) == 1)
         return wav, [(i, a, b + drag * (k == 13)) for k, (i, a, b) in enumerate(letters)], 9.0 * (len(tried) == 2)
     V._infer = flaky
@@ -194,16 +195,17 @@ def test_retries():
 
 def test_doubt():
     """Words that the voice repeats are noticed."""
-    if not V.ready():
+    if not HERE_IS_IT:
         return print("skipped: the model isn't on this computer")
     from ltk.align import align
     s = "The door was open, so the cat walked into the garden and sat down."
-    assert V._infer(s, V.VOICE, 1)[2] < 5
-    assert align(V._infer(s.replace("into the", "into the into the"), V.VOICE, 1)[0], s)[1] > 5
+    v = V.voices.get(VOICE)
+    assert align(v.speak(s, 1)[0], s)[1] < 5
+    assert align(v.speak(s.replace("into the", "into the into the"), 1)[0], s)[1] > 5
 
 
 def test_real():
-    if not V.ready():
+    if not HERE_IS_IT:
         return print("skipped: the model isn't on this computer")
     V.synth(TEXT)
     V.unload()

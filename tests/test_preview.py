@@ -71,6 +71,7 @@ def watching(video=VIDEO, helper="R = 2\n"):
     with tempfile.TemporaryDirectory() as d:
         d = os.path.realpath(d)
         old, voice.CACHE_DIR, os.environ["LTK_CACHE"] = voice.CACHE_DIR, os.path.join(d, "cache", "voice"), os.path.join(d, "cache")
+        os.environ["LTK_VOICE_NAME"] = "phonon-13m/Zoey"      # whatever this computer has: the drawing process sees an empty cache
         write(os.path.join(d, "helper.py"), helper)
         write(os.path.join(d, "v.py"), video)
         s = preview.Server(os.path.join(d, "v.py"))
@@ -81,7 +82,7 @@ def watching(video=VIDEO, helper="R = 2\n"):
             s.close()
             assert all(p.poll() is not None for p in procs), "a drawing process outlived the server"
             voice.CACHE_DIR = old
-            del os.environ["LTK_CACHE"]
+            del os.environ["LTK_CACHE"], os.environ["LTK_VOICE_NAME"]
 
 
 def picture(port, t, w=320, **headers):
@@ -149,7 +150,7 @@ def test_audio_and_new_narration():
         text = "Now [Cooley](/kˈuli/) flips it. [pause 0.5] Good."
         tone = 0.3 * np.sin(np.arange(24000 * 2) / 10)
         est = voice.estimate(text)
-        voice._write(text, voice._key(text, voice.VOICE, 1.0), tone, est.words, voice.VOICE, 1.0)
+        voice._write(text, voice._key(text, "", 1.0), tone, est.words, "Zoey", 1.0)
         page.until(lambda x: x["v"] and x["v"] != st["v"])
         assert s.show.video["silent"] == 0
         _, _, body = get(s.port, "/audio.wav")

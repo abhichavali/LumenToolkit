@@ -24,7 +24,7 @@ weren't special, then in letters. Pay for it with a longer video or by leaving a
 **Staging the reveal.** Everything needed to understand it is already known, and the eye can't miss it. Frame the shot on what surprises, not on what moves
 furthest, and drive the parameter so the surprise takes the time. Then leave 3-5 s alone, and afterwards say what it means and what's still odd about it.
 **The end.** Choose one: the same idea at work in a second field, with its own numbers; the assumption you leaned on, and what happens without it; a problem
-to take away; the opening picture, read differently. Stop on the last useful sentence, not the most quotable. The assumption is everyone's first choice, so take it only if the other three are worse.
+to take away, on the picture they now know (a new setting has to be explained first, and that's a poor last minute); the opening picture, read differently. Stop on the last useful sentence, not the most quotable. The assumption is everyone's first choice, so take it only if the other three are worse.
 
 ## Explaining it
 This part isn't a choice: every video does all of it. At any moment the viewer can say what we're trying to find out and how this step helps. The usual failure is a script where every line is

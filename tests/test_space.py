@@ -591,6 +591,137 @@ def test_colors_for_many_things():
         raise AssertionError("a wrong number of colors passed")
 
 
+ROW = [RED, GREEN, BLUE, YELLOW, PURPLE, ORANGE]
+
+
+def row_ball(s, i):
+    sp = Space(zoom=0.5).shift((-6 + 2.4 * i, 0, 0))
+    s.add(sp.sphere(1, color=ROW[i], mesh=False), sp)
+    return sp
+
+
+def test_many_spaces_at_once():
+    def alone(i): return px(render.frame(build(lambda s: [row_ball(s, i), s.wait(1)])[0], 0.5, W), (-6 + 2.4 * i, 0))
+
+    def f(s):
+        sps, x = [row_ball(s, i) for i in range(6)], ValueTracker(0.0)
+        s.add(Dot(radius=0.05).add_updater(lambda d: d.move_to((x(), 3, 0))))
+        s.play(x.to(4), run_time=1)
+        s.remove(*sps[:5])
+        s.wait(1)
+    want, s = [alone(i) for i in range(6)], build(f)[0]
+    n, draw, G = [], space._GPU.draw, space._gpu()
+    space._GPU.draw = lambda *a, **k: n.append(1) or draw(*a, **k)
+    try:
+        for t in (0.2, 0.4, 0.6):      # only the dot moves: each Space is drawn once
+            im = render.frame(s, t, W)
+            for i, c in enumerate(want):
+                assert np.allclose(px(im, (-6 + 2.4 * i, 0)), c, atol=2), (t, i, px(im, (-6 + 2.4 * i, 0)), c)
+    finally:
+        space._GPU.draw = draw
+    assert len(n) == 6 and len(G.outs) <= 7, (len(n), len(G.outs))      # these, and what the frame before showed
+
+    def g(s):
+        sp, x = Space(), ValueTracker(0.0)
+        s.add(sp.dot(lambda: (x(), 0, 0), color=RED), sp)
+        s.play(x.to(1), run_time=1)
+    s, _ = build(g)
+    for t in (0.2, 0.4, 0.6):
+        render.frame(s, t, W)
+    assert len(G.outs) <= 3, len(G.outs)      # what has left the screen is let go
+
+
+def test_a_still_space_stays_while_others_come_and_go():
+    def f(s):
+        row_ball(s, 0)
+        for i in range(1, 6):
+            sp = row_ball(s, i)
+            s.wait(0.5)
+            s.remove(sp)
+    s, _ = build(f)
+    for i in range(24):
+        assert px(render.frame(s, 0.05 + 0.1 * i, W), (-6, 0))[0] > 150, i
+
+
+def test_a_magnifier_leaves_the_space_alone():
+    def f(s, glass):
+        sp = Space().shift((-4, 0, 0))
+        s.add(sp.sphere(1, color=RED, mesh=False), sp)
+        if glass:
+            s.add(Magnifier((-4, 0, 0), to=(4, 0, 0), power=2.5, radius=1.5, color=BLACK))
+        s.wait(1)
+    a, b = (render.frame(build(lambda s: f(s, k))[0], 0.5, W) for k in (False, True))
+    p = [(x, y, 0) for x in np.arange(-5.5, -2.4, 0.25) for y in np.arange(-1.5, 1.6, 0.25) if abs(np.hypot(x + 4, y) - 0.6) > 0.15 and x < -3.7]
+    assert all(np.abs(px(a, q) - px(b, q)).max() < 12 for q in p), max(p, key=lambda q: np.abs(px(a, q) - px(b, q)).max())
+    assert px(b, (4, 0))[0] > 150 and px(b, (4, 1.2))[0] > 100
+
+
+FOLLOW = {
+    "sphere": lambda sp, F: sp.sphere(F(lambda a: .3 + a / 4), center=F(lambda a: (a, 0, a / 2))),
+    "torus": lambda sp, F: sp.torus(F(lambda a: 1 + a / 3), F(lambda a: .2 + a / 6), center=F(lambda a: (a, 0, a / 2))),
+    "cylinder": lambda sp, F: sp.cylinder(F(lambda a: .3 + a / 3), F(lambda a: 1 + a / 2), center=F(lambda a: (a, 0, a / 2)), r2=F(lambda a: .1 + a / 2)),
+    "cone": lambda sp, F: sp.cone(F(lambda a: .5 + a / 3), 1, center=F(lambda a: (a, 0, 0))),
+    "turned": lambda sp, F: sp.cylinder(.3, 2, center=F(lambda a: (a, 0, a / 2))).rotate(60 * DEG, RIGHT).scale(1.2),
+    "box": lambda sp, F: sp.box(F(lambda a: (1, 1 + a / 2, 1)), center=F(lambda a: (a, 0, 0))),
+    "ball": lambda sp, F: sp.ball(F(lambda a: (a, 0, a / 2)), F(lambda a: .2 + a / 2)),
+    "balls": lambda sp, F: sp.balls([(0, 0, 0), (2, 0, 0)], F(lambda a: a / 2), sizes=[1, 2]),
+    "dot": lambda sp, F: sp.dot(F(lambda a: (a, 0, a / 2)), radius=F(lambda a: .1 + a / 4)),
+    "plane": lambda sp, F: sp.plane(z=F(lambda a: a), opacity=.8),
+    "floor": lambda sp, F: sp.floor(4, z=F(lambda a: -a), mesh_opacity=1),
+    "solid": lambda sp, F: sp.solid("icosahedron", F(lambda a: .5 + a / 2)),
+    "columns": lambda sp, F: sp.columns(lambda x, y: 0 * x + 1, n=(3, 3), floor=F(lambda a: -a), gap=F(lambda a: a / 3)),
+    "tube": lambda sp, F: sp.tube(lambda t: (3 * t - 1, 0 * t, 0 * t), r=F(lambda a: .1 + a / 5)),
+    "revolve": lambda sp, F: sp.revolve(lambda x: 1 + 0 * x, (0, F(lambda a: .5 + a))),
+    "panel": lambda sp, F: sp.panel(Square(1, fill_opacity=1), at=F(lambda a: (a, 0, a)), normal=F(lambda a: (a, 0, 1)), scale=F(lambda a: 1 + a / 3)),
+    "earth": lambda sp, F: sp.earth(.8, center=F(lambda a: (a, 0, a / 2))).globe,
+}
+
+
+def test_everything_follows_a_function():
+    """Made from functions of a tracker that then moves, each looks like one made at the new value; and a video draws every step of the way."""
+    import tempfile
+
+    def f(s, make, fixed=None):
+        sp, x = Space(zoom=.6), ValueTracker(0.0)
+        s.add(make(sp, (lambda g: lambda: g(x())) if fixed is None else (lambda g: g(fixed))), sp)
+        s.wait(.5)
+        s.play(x.to(1.5), run_time=1)
+        s.wait(.5)
+    for name, make in FOLLOW.items():
+        s = build(lambda s: f(s, make))[0]
+        got, want = ([render.frame(z, t, W).astype(int) for z, t in zz] for zz in
+                     (((s, .2), (s, 1.9)), ((build(lambda s: f(s, make, 0.0))[0], .2), (build(lambda s: f(s, make, 1.5))[0], 1.9))))
+        assert np.abs(want[0] - want[1]).max() > 60, f"{name}: the test itself shows no difference"
+        assert all(np.abs(a - b).max() < 30 for a, b in zip(got, want)), f"{name} doesn't follow: off by {[int(np.abs(a - b).max()) for a, b in zip(got, want)]}"
+        with tempfile.TemporaryDirectory() as d:
+            n, k = render.render_scene(s, os.path.join(d, "x.mp4"), 30, 90)
+        assert n == 60 and 27 <= k <= 36, f"{name}: {k} pictures drawn in a second of motion"      # and none while it stands still
+
+
+def test_a_tracker_itself_and_loops():
+    def f(s):
+        sp, r = Space(theta=0, phi=0, persp=0), ValueTracker(.2)
+        s.add(sp.sphere(r, (-3, 0, 0), color=RED, mesh=False), sp.tube(lambda t: (0 * t, 2 * t - 1, 0 * t), r=r, color=GREEN),
+              *[sp.sphere(.5, lambda: (2 * i, r(), 0), color=BLUE, mesh=False) for i in (1, 2)], sp)
+        s.play(r.to(1), run_time=1)
+        s.wait(.5)
+    s = build(f)[0]
+    a, b = render.frame(s, 0, W), render.frame(s, 1.3, W)
+    assert px(a, (-3.7, 0)).max() < 40 < px(b, (-3.7, 0))[0], "the tracker is the radius"
+    assert px(a, (.6, 0)).max() < 40 < px(b, (.6, 0))[1], "and the tube's too"
+    assert px(b, (2, 1))[2] > 100 and px(b, (4, 1))[2] > 100, "each function kept its own loop variable"
+
+
+def test_night_on_an_earth_away_from_the_middle():
+    def f(s):
+        sp = Space(theta=0, phi=90 * DEG, persp=0)      # seen from -y
+        e = sp.earth(1, center=(3, 0, 0), grid=False, land="#FFFFFF", sea="#FFFFFF")
+        s.add(e, e.night((1, 0, 0), opacity=1), sp)
+        s.wait(1)
+    im = render.frame(build(f)[0], .5, W)
+    assert px(im, (3.5, 0)).mean() > 3 * max(1, px(im, (2.5, 0)).mean()), "the sun is on the right: the left half is dark"
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):

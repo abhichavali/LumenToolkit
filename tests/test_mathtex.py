@@ -97,7 +97,7 @@ def test_errors():
     fails(T, "x^", kind=M.TexError)
     fails(T, R"\left( x", kind=M.TexError)
     assert "漢" in fails(T, R"\text{漢}", kind=M.TexError)
-    assert "Unclosed $" in fails(X, "costs $5", kind=M.TexError)
+    assert "Unclosed $" in fails(X, "costs $x", kind=M.TexError)
     fails(T, R"\zz", kind=M.TexError)              # \newcommand in one formula must not leak into the next
 
 

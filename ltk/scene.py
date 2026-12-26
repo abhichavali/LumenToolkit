@@ -227,6 +227,9 @@ class Scene:
         self.t = keep
         return end
 
+    @property
+    def camera(self): return self      # Manim's self.camera.frame
+
     def wait(self, seconds=1.0):
         self.t += seconds
         self.sync()
@@ -322,8 +325,8 @@ _3D = "3D things live in a Space: sp = Space(); sp.sphere(1), sp.graph(f), sp.ax
 _COUNT = "Instead: x = ValueTracker(0); n = live(lambda: Integer(x()).move_to(p)); s.play(x.to(100))"
 _PATH = "Instead: Polyline(points), Polygon(*points), ParametricCurve(f, (a, b)), or SVG(path data)"
 _INSTEAD = {"UpdateFromAlphaFunc": _DRIVE, "UpdateFromFunc": _DRIVE, "ChangeDecimalToValue": _COUNT, "CountInFrom": _COUNT, "ChangingDecimal": _COUNT, "SVGMobject": 'Instead: SVG("file.svg", height=3)',
-            "VMobject": _PATH, "Mobject": _PATH, "Homotopy": "Instead: Warp(mob, f) (maps.md)", "ApplyFunction": "Instead: Warp(mob, f) (maps.md)", "ApplyMatrix": "Instead: Warp(mob, [[a, b], [c, d]]) (maps.md)",
-            "ApplyMethod": "Instead: mob.animate.shift(UP)", "InteractiveScene": "Instead: @scene above def name(s):", "TrueDot": "Instead: Dot(p) or GlowDot(p)",
+            "VMobject": _PATH, "Mobject": _PATH, "Homotopy": "Instead: Warp(mob, f) (maps.md)",
+            "InteractiveScene": "Instead: @scene above def name(s):", "TrueDot": "Instead: Dot(p) or GlowDot(p)",
             "AnimatedStreamLines": "Instead: Particles(drift(f), tail=.4, color=\"speed\")", "MaintainPositionRelativeTo": "Instead: live(lambda: label.copy().next_to(mob, UP)), or put both in a Group",
             "BulletedList": "Lists read like slides: show the thing itself", **dict.fromkeys(("Sphere", "Torus", "Cube", "Prism", "Cylinder", "Cone", "Surface", "ParametricSurface", "SurfaceMesh", "TexturedSurface", "ThreeDAxes",
             "ThreeDScene", "Line3D", "VCube", "VPrism", "Square3D", "Dodecahedron", "Sphere3D", "Dot3D", "Arrow3D"), _3D)}
@@ -419,7 +422,7 @@ def _build(v, d, speak, only, before):
     mod = importlib.util.module_from_spec(spec)
     CLOCK.scene = CLOCK.t = CLOCK.dep = CLOCK.ops = CLOCK.ov = None
     CLOCK.live = 0
-    src = open(v.path).read()
+    src = open(v.path, encoding="utf-8").read()
     if "scene" not in src or "ltk" not in src:  # don't run a file that isn't a video
         raise SceneError("(file)", v.path, 1, "", ValueError("this isn't an LTK video: it needs `from ltk import *` and functions marked @scene"))
     try:
@@ -454,11 +457,11 @@ def _build(v, d, speak, only, before):
         s.duration = max(1, math.ceil(s.duration * 30 - 1e-6)) / 30  # whole frames at 30 and 60 fps: then an edit here leaves later scenes' frames as they were
         t += s.duration
         s.code = needs(f)
-        s.key = s.code + repr([(b.t0, b.t1, [(w.start, w.end) for w in b.clip.words]) for b in s.beats])
+        s.key, s.was = (x + repr([(b.t0, b.t1, [(w.start, w.end) for w in b.clip.words]) for b in s.beats]) for x in (s.code, needs(f, True)))
         v.scenes.append(s)
-    helpers = "".join(open(f).read() for _, f in _siblings(d, before))
+    helpers = "".join(open(f, encoding="utf-8").read() for _, f in _siblings(d, before))
     for s in v.scenes:
-        s.key, s.code = (hashlib.sha1((x + helpers).encode()).hexdigest()[:16] for x in (s.key, s.code))
+        s.key, s.code, s.was = (hashlib.sha1((x + helpers).encode()).hexdigest()[:16] for x in (s.key, s.code, s.was))
     return v
 
 
@@ -490,11 +493,22 @@ def _reads(n):
     return load - store | outer
 
 
+_CHANGES = {"next", "setattr", "exec", "append", "extend", "insert", "pop", "remove", "clear", "update", "setdefault", "add", "discard", "sort", "reverse", "shuffle", "seed", "fill", "send"}
+
+
+def _only_checks(n):
+    """Is this a docstring, or an assert that changes nothing itself?"""
+    if isinstance(n, ast.Expr):
+        return isinstance(n.value, ast.Constant)
+    return isinstance(n, ast.Assert) and not any(isinstance(x, ast.NamedExpr) or isinstance(x, ast.Call) and getattr(x.func, "attr", getattr(x.func, "id", "")) in _CHANGES for x in ast.walk(n))
+
+
 def _needs(src, d):
     """f -> text of everything in the file that scene f depends on: its code, the top-level names it reaches (through other
-    names too), and every top-level statement that isn't a plain definition. Comments and layout don't count."""
+    names too), and every top-level statement that isn't a plain definition. Comments, layout, the file's docstring and checks (`assert`) don't
+    count: they can't change a picture, and an assert mentions numbers of many scenes. every: with those two, as LTK had it until 25 Dec 2026."""
     tree = ast.parse(src)
-    defs, always, info = {}, [], {}
+    defs, always, checks, info = {}, [], [], {}
 
     def look(n):
         if n not in info:
@@ -518,13 +532,15 @@ def _needs(src, d):
             ns = [x.id for x in ts] if all(isinstance(x, ast.Name) for x in ts) else []
         if not ns or "*" in ns:
             always.append(n)
+            if _only_checks(n):
+                checks.append(n)
         for x in ns:
             defs.setdefault(x, []).append(n)
 
-    def needs(f):
+    def needs(f, every=False):
         line = f.__code__.co_firstlineno
         own = [n for n in defs.get(f.__name__, []) if line in (n.lineno, *(x.lineno for x in getattr(n, "decorator_list", [])))]
-        todo, seen = list(always) + own, []
+        todo, seen = [n for n in always if every or n not in checks] + own, []
         while todo:
             n = todo.pop()
             if n not in seen:

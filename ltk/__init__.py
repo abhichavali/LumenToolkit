@@ -21,4 +21,5 @@ from .forms import *  # noqa: F401,F403
 from .props import *  # noqa: F401,F403
 from .earth import *  # noqa: F401,F403
 from .logic import *  # noqa: F401,F403
+from .compat import *  # noqa: F401,F403
 globals().update(_HEX)

@@ -1,29 +1,29 @@
-"""Narration for LTK: Phonon 13M, a small voice model by Gradium, with word-level timestamps.
+"""Narration for LTK: a text becomes a clip of speech with the time of every word. Which voice speaks is chosen in `ltk/voices/`.
 
     from ltk import voice
     clip = voice.synth("Now flip the list. [pause 0.8] Every pair swaps.")
     clip.path, clip.dur                      # 24 kHz mono 16-bit wav, seconds
     [(w.text, w.start) for w in clip.words]  # w.i0:w.i1 is the span in the text you passed
 
+    voice.use("Hugh")         # in a video file, before the scenes: this video's voice (`ltk voices` lists them)
     voice.estimate(text)      # same words, estimated times: no model, no audio, instant
     voice.cached(text)        # the clip if it is already on disk, else None
     voice.synth_many(texts)   # a batch: loads the model once, skips what is cached
-    voice.ready()             # is the model on this computer?
+    voice.bill(texts)         # what recording them would send to a service, and cost
+    voice.ready()             # can it record now, without a download or a key?
     voice.unload()            # give the memory back
 
 In the text:
     [pause 0.8]               0.8 s of extra silence, never spoken, never in `words`
-    [Cooley](Kooley)          say it as if spelled this way (the model takes no phonemes)
+    [Cooley](Kooley)          say it as if spelled this way (voices take no phonemes)
     blank line                a paragraph pause
     2x, O(N log N), N/2, x^2, 10,000, pi and other Greek letters, =, +, <=   read as maths
-`LEXICON` maps a word to a respelling; add to it freely.
+`LEXICON` maps a word to a respelling, for every voice; add to it freely.
 
 `words` holds every spoken word in order. Punctuation, brackets and hyphens split words
 ("divide-and-conquer" is three, "O(N log N)" is O, N, log, N; "2x", "10,000" and "don't" are one).
 
-The model gives sound only: `ltk/align.py` finds the words in it. The model is a gated download: accept its terms on its Hugging
-Face page and log in once (see SETUP). After that nothing goes over the network. Its licence is for non-commercial use.
-Importing this module is cheap; the engine loads on the first cache miss.
+Most voices give sound only: `ltk/align.py` finds the words in it. Importing this module is cheap; the engine loads on the first cache miss.
 """
 from __future__ import annotations
 
@@ -38,51 +38,41 @@ import unicodedata
 import warnings
 from dataclasses import asdict, dataclass
 
-VERSION = 11  # bump when the sound or the timing changes: it is part of every cache key
-SR = 24000
-VOICE = os.environ.get("LTK_VOICE_NAME", "Zoey")  # any English voice of the catalogue: `voices()` lists them
-REPO, REVISION = "gradium/phonon-13.3m-en", "fb260bbbc18775db0b85c2b736fa03b855787e84"
-CATALOG, CATALOG_REVISION = "gradium/phonon-voices", "6eb682034a8b7ddf8b0cc14664975b93f1bcb403"
-SETUP = f"""The narration voice, Phonon 13M, isn't on this computer yet. Once per computer:
-  1. Accept its terms:       https://huggingface.co/{REPO}
-  2. Create a read token:    https://huggingface.co/settings/tokens
-  3. Log in with the token:  {os.path.join(os.path.dirname(sys.executable), "hf")} auth login
-The next recording downloads it (about 50 MB). Until then timing is estimated, and `ltk render --draft` works."""
+from ltk import voices
+from ltk.voices import SR, BadSound, NoVoice, use  # noqa: F401
 
-HOME = os.path.expanduser(os.environ.get("LTK_CACHE", "~/.cache/ltk"))
-MODEL_DIR = os.path.join(HOME, "phonon-13m")
+VERSION = 11  # bump when the sound or the timing changes: it is part of every cache key
+HOME = voices.CACHE
 CACHE_DIR = os.path.join(HOME, "voice")
 
 # Pacing. Silence (seconds) that a mark gets at least; the model's own pause counts towards it.
 PAUSE = {",": 0.22, ";": 0.40, ":": 0.40, "—": 0.38, "…": 0.65, ".": 0.62, "!": 0.62, "?": 0.70, "¶": 1.0,
          "(": 0.20, ")": 0.20}
-SLOW = 0.5            # the model's own setting for longer words: it talks fast (230 words a minute; this makes it 210)
-RATE = 0.92           # tempo that `speed=1.0` stands for, on top of that: about 160 words a minute with the pauses
+RATE = 0.92           # tempo that `speed=1.0` stands for, against Phonon 13M: about 160 words a minute with the pauses
+STRETCH = 0.8, 1.3    # how far another voice is slowed down or sped up to come out at the same pace
 PAD_HEAD, PAD_TAIL = 0.06, 0.16   # silence kept around the speech of a clip
 LAG = 0.008           # the aligner is this late, against word starts read off spectrograms
-COST = 0.1            # recording time over speech time, about, on a machine in use
 LOUDNESS, PEAK = -20.0, 0.89  # gated RMS in dBFS; sample peak
-SEEDS = range(1, 9)   # the first that gives a sound clip is used, so a line always comes out the same
 
-# word -> a respelling. Only what the model misreads; plurals, possessives and capitals follow from the entry.
+# word -> a respelling. Plurals, possessives and capitals follow from the entry.
 # Add your own: voice.LEXICON["Kuratowski"] = "Kura-toff-ski"
 LEXICON: dict[str, str] = {
-    "NumPy": "num-pie", "SciPy": "sigh-pie", "LaTeX": "lay-tech", "ReLU": "ray-loo", "JSON": "jason", "RSA": "are-ess-ay",
+    "NumPy": "num-pie", "SciPy": "sigh-pie", "LaTeX": "lay-tech", "ReLU": "ray-loo", "JSON": "jason", "sinh": "cinch", "tanh": "tanch",
+    "iff": "if and only if", "lim": "limit", "cos": "cosine", "ln": "natural log", "det": "determinant",
+    "km": "kilometers", "cm": "centimeters", "kg": "kilograms",
+}
+# What only Phonon misreads. Other voices get the word itself; the aligner gets this, since it says how the word sounds.
+_PHONON = {
+    "RSA": "are-ess-ay",
     "Euler": "oiler", "Fourier": "four-yay", "Laplace": "la-plahss", "Cauchy": "koh-shee", "Gauss": "gouse",
     "Markov": "mark-off", "Poisson": "pwa-sone", "Lagrange": "la-grahnj", "Navier": "navvy-ay", "Nyquist": "nigh-quist",
     "Galois": "gal-wah", "Noether": "nur-ter", "Descartes": "day-cart", "Leibniz": "libe-nits", "Poincare": "pwahn-car-ay",
     "Erdos": "air-dish", "Ito": "ee-toe", "Lyapunov": "lee-ahpoo-noff", "Turing": "touring", "Feynman": "fine-man",
     "Archimedes": "arka-mee-deez", "Fibonacci": "fibbo-notchy", "Thames": "tems",
-    "psi": "sigh", "xi": "zigh", "chi": "kye", "zeta": "zay-ta", "sinh": "cinch", "tanh": "tanch",
+    "psi": "sigh", "xi": "zigh", "chi": "kye", "zeta": "zay-ta",
     "parabola": "puh-rabble-uh", "hyperbola": "high-purrbola", "asymptote": "assim-tote", "axes": "ax-eez",
     "vertices": "verta-seez", "indices": "inda-seez", "isosceles": "eye-sossa-leez",
-    "iff": "if and only if", "lim": "limit", "cos": "cosine", "ln": "natural log", "det": "determinant",
-    "km": "kilometers", "cm": "centimeters", "kg": "kilograms",
 }
-
-
-class NoVoice(RuntimeError):
-    """The model isn't here and can't be downloaded: the message says what to do."""
 
 
 @dataclass
@@ -381,13 +371,13 @@ def _tokens(text: str) -> list[_Tok]:
 
 # ---------------------------------------------------------------- tokens -> the text the model reads
 
-# The model knows , . ? ! and ... and drops every other mark without a pause.
+# Phonon knows , . ? ! and ... and drops every other mark without a pause. The marks are the same for every voice: LTK makes the pauses.
 _READ = {"—": ",", ";": ",", ":": ",", "…": "...", "(": ",", ")": ",", "“": "", "”": "", "¶": ""}
 _FOLD = str.maketrans({"ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "ı": "i", "ß": "ss", "æ": "ae", "Æ": "Ae", "œ": "oe", "Œ": "Oe",
                        "ð": "th", "þ": "th", "É": "E", "é": "\1"})
 
 
-# A letter on its own is often swallowed ("e to the s t"), so it is given as a word.
+# Phonon often swallows a letter on its own ("e to the s t"), so it gets it as a word.
 _NAMES = dict(zip("BCDEFGHIJKLMNOPQRSTUVWXYZ", "bee see dee ee eff gee aitch eye jay kay ell em N oh pea queue ar ess tee yoo vee "
                   "double-you ex why zee".split()))
 
@@ -398,17 +388,19 @@ def _plain(w: str) -> str:
     return "".join(c for c in w if not unicodedata.combining(c)).replace("\1", "é")
 
 
-def _entry(w: str) -> str | None:
-    """LEXICON's respelling of a word, also of its plural or possessive, and with or without accents."""
+def _entry(w: str, phonon=True) -> str | None:
+    """The respelling of a word, also of its plural or possessive, and with or without accents."""
     for v in dict.fromkeys((w, _plain(w), _plain(w).replace("é", "e"))):
         for stem, end in ((v, ""), (v[:-2], "'s") if v.endswith("'s") else (v, ""), (v[:-1], "s") if v.endswith("s") else (v, "")):
-            how = LEXICON.get(stem) or LEXICON.get(stem.lower())
+            how = LEXICON.get(stem) or LEXICON.get(stem.lower()) or phonon and (_PHONON.get(stem) or _PHONON.get(stem.lower()))
             if how:
                 return how + end
     return None
 
 
-def _respell(w: str) -> str:
+def _respell(w: str, phonon=True) -> str:
+    if not phonon:
+        return _entry(w, False) or w.strip(",")             # the commas part digits, which only Phonon needs
     return _entry(w) or (_NAMES.get(w.upper()) if w != "I" else None) or _plain(w)
 
 
@@ -423,12 +415,13 @@ def _is_letter(toks, i) -> bool:
     return toks[i].say == "A" and before is not None and (bool(before.say) or before.punct == ",")
 
 
-def _script(toks):
-    """The text of a run of tokens as the model gets it, and for each character its token's index (-1: none)."""
+def _script(toks, phonon=True):
+    """The text of a run of tokens as a voice gets it, and for each character its token's index (-1: none)."""
     s, own = "", []
     for i, tk in enumerate(toks):
         if tk.say:
-            piece, o = "ay" if tk.say in ("a", "A") and _is_letter(toks, i) else " ".join(map(_respell, tk.say.split())), i
+            letter = tk.say in ("a", "A") and _is_letter(toks, i)
+            piece, o = ("ay" if phonon else "A") if letter else " ".join(_respell(w, phonon) for w in tk.say.split()), i
             if s:
                 s, own = s + " ", own + [-1]
         else:
@@ -443,8 +436,7 @@ def _script(toks):
 
 
 def _chunks(toks, limit=170, hard=300):
-    """Split into runs of whole sentences of about `limit` letters; one longer than `hard` breaks at a comma.
-    The model was made for about 50 of its tokens at a time, which is about 170 letters."""
+    """Split into runs of whole sentences of about `limit` letters; one longer than `hard` breaks at a comma."""
     sents, cur = [], []
     for i, tk in enumerate(toks):
         cur.append(i)
@@ -474,7 +466,7 @@ def _chunks(toks, limit=170, hard=300):
                     comma = n + 1
             out.append(s[:best])
             s = s[best:]
-        if out and size(out[-1]) + size(s) <= limit + (60 if size(s) < 40 else 0):  # short ones sound poor alone
+        if out and size(out[-1]) + size(s) <= limit + (60 if size(s) < 40 and limit > 1 else 0):  # short ones sound poor alone
             out[-1] = out[-1] + s
         else:
             out.append(s)
@@ -484,71 +476,56 @@ def _chunks(toks, limit=170, hard=300):
 # ---------------------------------------------------------------- text -> audio
 
 _lock = threading.RLock()
-_tts = None
 
 
 def ready() -> bool:
-    return os.path.exists(os.path.join(MODEL_DIR, ".complete"))
-
-
-def _model() -> str:
-    """The folder with the model and its voices, downloaded once."""
-    if not ready():
-        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-        os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
-        from huggingface_hub import get_token, hf_hub_download, snapshot_download
-        from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError
-        if not get_token():
-            raise NoVoice(SETUP)
-        print(f"ltk: downloading the narration voice once (to {MODEL_DIR})", file=sys.stderr, flush=True)
-        try:
-            snapshot_download(REPO, revision=REVISION, local_dir=MODEL_DIR,
-                              allow_patterns=["config.json", "tokenizer.json", "model.safetensors", "default-voice.safetensors", "README.md"])
-            place = dict(revision=CATALOG_REVISION, local_dir=os.path.join(MODEL_DIR, "catalog"))
-            hf_hub_download(CATALOG, "voices.jsonl", **place)
-            snapshot_download(CATALOG, allow_patterns=[v["filename"] for v in voices()], **place)
-        except HfHubHTTPError as e:
-            if e.response is not None and e.response.status_code in (401, 403):
-                raise NoVoice(SETUP) from None
-            raise
-        except LocalEntryNotFoundError as e:
-            raise RuntimeError(f"voice: could not download {REPO} ({e})") from e
-        open(os.path.join(MODEL_DIR, ".complete"), "w").close()
-    return MODEL_DIR
-
-
-def voices() -> list[dict]:
-    """The English voices, once the model is here: name, gender, locale, description, filename."""
-    with open(os.path.join(MODEL_DIR, "catalog", "voices.jsonl"), encoding="utf-8") as f:
-        return [v for v in map(json.loads, f) if v["language"] == "en"]
-
-
-def _load():
-    global _tts
-    if _tts is None:
-        folder = _model()
-        import ptts
-        ptts.set_num_threads(int(os.environ.get("LTK_VOICE_THREADS", 2)))
-        _tts = ptts.TTS(folder, lang="none", device="cpu", quant="f32", voice_catalog=os.path.join(folder, "catalog"))  # all local
-        _tts.set_conditions({"duration_delta": SLOW})
-    return _tts
+    """Can the voice in use record now, without a download or a key?"""
+    from ltk.voices.phonon import here
+    v = voices.get()
+    return here(v.model) if v.kind == "phonon" else not v.problem()
 
 
 def unload():
     """Free the model."""
-    global _tts
     with _lock:
-        _tts = None
+        voices.close()
 
 
-def _infer(text: str, voice: str, seed: int):
-    """Audio (float32) of a text, the time of each letter as [(index in the text, start, end)], and the aligner's doubt."""
+def _keep(text, v, take):
+    return os.path.join(CACHE_DIR, "takes", hashlib.sha256(json.dumps([v.identity(), text, take], sort_keys=True).encode()).hexdigest()[:24] + ".npz")
+
+
+def _said(text, v, take):
+    """(sound, words) of one take. Phonon says it again when asked; of any other voice each take is kept as it came, at once: so nothing is
+    paid for twice, and what was recorded before an interruption isn't lost."""
+    if v.kind == "phonon":
+        return v.speak(text, take)
+    import zipfile
+
+    import numpy as np
+    path = _keep(text, v, take)
+    try:
+        with np.load(path) as z:
+            return z["wav"].astype(np.float32) / 32767, json.loads(str(z["words"]))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        pass
+    wav, words = v.speak(text, take)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with open(tmp, "wb") as f:
+        np.savez_compressed(f, wav=(np.clip(wav, -1, 1) * 32767).round().astype(np.int16), words=json.dumps(words))
+    os.replace(tmp, path)
+    return wav, words
+
+
+def _infer(text, heard, v, take):
+    """The sound of a text, and either the time of each letter of `heard` (the same words, spelled as they sound) as [(index, start, end)] and
+    the aligner's doubt, or the engine's own words as [(word, start, end)] and None."""
     from ltk.align import align
-    tts = _load()
-    if voice.lower() not in [v["name"].lower() for v in voices()]:
-        raise ValueError(f"voice: no voice {voice!r}. There are: {', '.join(v['name'] for v in voices())}")
-    wav = tts.synth(text, voice=voice, seed=seed)
-    return wav, *align(wav, text)
+    wav, words = _said(text, v, take)
+    if words and v.entry.get("times") == "own":
+        return wav, words, None
+    return wav, *align(wav, heard, v.kind != "phonon")
 
 
 def _spans(own, letters):
@@ -560,32 +537,69 @@ def _spans(own, letters):
     return span
 
 
-def _odd(toks, span) -> float:
+def _own(text, own, words, late=0.0):
+    """{token index: [start, end]} from an engine's own words, which may be split, joined or spelled in another way: letters are
+    matched to letters, and one without a match gets its place between its neighbours. None if too few match."""
+    import difflib
+
+    import numpy as np
+    a = [(c.lower(), o) for c, o in zip(text, own) if o >= 0]
+    b = []
+    for w, t0, t1 in words:
+        letters = [c.lower() for c in w if c.isalnum()]
+        b += [(c, t0 + (t1 - t0) * k / len(letters), t0 + (t1 - t0) * (k + 1) / len(letters)) for k, c in enumerate(letters)]
+    if not a or not b:
+        return None
+    ix, t0, t1 = [], [], []
+    for m in difflib.SequenceMatcher(None, "".join(c for c, _ in a), "".join(c for c, *_ in b), autojunk=False).get_matching_blocks():
+        for k in range(m.size):
+            ix.append(m.a + k), t0.append(b[m.b + k][1] - late), t1.append(b[m.b + k][2] - late)
+    if len(ix) < 0.8 * len(a) or any(q < p - 1e-6 for p, q in zip(t0, t0[1:])):
+        return None
+    span = {}
+    for (_, o), p, q in zip(a, np.interp(range(len(a)), ix, t0), np.interp(range(len(a)), ix, t1)):
+        span.setdefault(o, [max(0.0, float(p)), 0.0])[1] = max(0.01, float(q))
+    return span
+
+
+def _odd(toks, span, natural=1.0) -> float:
     """How unlike the words the clip's timing is: 0 is fine. Now and then the model repeats words ("side to side to side")
     or drops one; the aligner then stretches a neighbour over the extra sound, or finds no room for the word."""
-    want = sum(_word_secs(tk.say, False) for tk in toks if tk.say)
+    want = sum(_word_secs(tk.say, False) for tk in toks if tk.say) * natural
     r = sum(b - a for a, b in span.values()) / max(want, 0.01)  # 0.67 to 0.99 in good clips: gaps between words don't count
     bad = max(0.0, r - 1.1, 0.6 - r) if len(span) > 3 else 0.0
     for i, (a, b) in span.items():
-        w = _word_secs(toks[i].say, True)
+        w = _word_secs(toks[i].say, True) * natural
         bad += 0.5 * (b - a > 1.8 * w + 0.15) + 0.5 * (b - a < 0.13 * w and toks[i].say.lower() not in _SMALL)
     return bad
 
 
-def _take(toks, voice):
-    s, own = _script(toks)
-    best = None
-    for seed in SEEDS:
-        wav, letters, doubt = _infer(s, voice, seed)
-        span = _spans(own, letters)
-        bad = _odd(toks, span) + max(0.0, doubt - 5) / 10
-        if best is None or bad < best[0]:
-            best = bad, wav, span
-        if not bad:
+def _take(toks, v, tries):
+    """The first of several takes whose words come out right, or the best of them: (sound, spans, how wrong)."""
+    import numpy as np
+    s, own = _script(toks, v.respell)
+    heard, hears = (s, own) if v.respell else _script(toks)
+    best = trouble = last = None
+    for take in range(1, tries + 1):
+        try:
+            wav, times, doubt = _infer(s, heard, v, take)
+        except (BadSound, ValueError) as e:
+            trouble = e
+            continue
+        span = _own(s, own, times, v.entry.get("lag", 0.0)) if doubt is None else _spans(hears, times)
+        if span is None:                                    # the engine's times are for other words: listen for these ones
+            from ltk.align import align
+            times, doubt = align(wav, heard, True)
+            span = _spans(hears, times)
+        bad = _odd(toks, span, v.natural) + max(0.0, (doubt or 0) - 5) / 10
+        if best is None or bad < best[2]:
+            best = wav, span, bad
+        if not bad or last is not None and v.kind != "phonon" and np.array_equal(last, wav):  # good, or a voice that says it the same way every time
             break
-    if best[0] > 0.3:
-        warnings.warn(f"voice: words may be repeated or missing in {s!r}. Listen to it; rewording usually helps.", stacklevel=2)
-    return best[1], best[2]
+        last = wav
+    if best is None:
+        raise NoVoice(f"{v.about} gave {trouble} for {s!r}, {tries} times over. Try the voice alone: ltk voices test")
+    return best
 
 
 def _tempo(wav, k: float):
@@ -637,12 +651,15 @@ def _pause(marks, speed):
     return max([PAUSE.get(tk.punct, 0) for tk in marks] or [0]) / speed, sum(tk.gap for tk in marks)
 
 
-def _speak(toks, voice, speed):
-    """One chunk: its audio cut into pieces at the pauses, as [(samples, silence after it)], and its words as
+def _pace(v) -> float:
+    """The tempo at which a voice speaks as fast as the built-in one, as far as it can be stretched without harm."""
+    return min(max(RATE * v.natural, STRETCH[0]), STRETCH[1])
+
+
+def _speak(toks, wav, span, k, speed):
+    """One chunk, k times as fast: its audio cut into pieces at the pauses, as [(samples, silence after it)], and its words as
     [(index, start, end)] in the time of the joined pieces."""
     import numpy as np
-    wav, span = _take(toks, voice)
-    k = speed * RATE
     h = PAD_HEAD + 0.02                                 # the model's audio starts and ends on the words
     wav = np.pad(_tempo(wav, k), (round(h * SR), round((PAD_TAIL + 0.02) * SR)))
     span = {i: [a / k + h, b / k + h] for i, (a, b) in span.items()}
@@ -706,7 +723,7 @@ def _speak(toks, voice, speed):
     return pieces, words
 
 
-def _render(text: str, toks, voice: str, speed: float):
+def _render(text: str, toks, v, speed: float):
     import numpy as np
     audio, words, n, done = [], [], 0, 0                # n samples so far; tokens before `done` are accounted for
 
@@ -715,8 +732,20 @@ def _render(text: str, toks, voice: str, speed: float):
         audio.append(np.zeros(round(max(0.0, sec) * SR), np.float32))
         n += len(audio[-1])
 
-    for ix in _chunks(toks):
-        pieces, said = _speak([toks[i] for i in ix], voice, speed)
+    todo = _chunks(toks, v.limit, v.hard)
+    while todo:
+        ix = todo.pop(0)
+        chunk = [toks[i] for i in ix]
+        parts = _chunks(chunk, 1, v.hard) if v.kind != "phonon" else []
+        wav, span, bad = _take(chunk, v, 1 if len(parts) > 1 and v.paid else v.takes)
+        if bad > 0.3 and len(parts) > 1:                # try again sentence by sentence: in a short text the words are easier to find
+            todo[:0] = [[ix[i] for i in p] for p in parts]
+            continue
+        if bad > 0.3:
+            warnings.warn(f"voice: words may be repeated or missing in {_script(chunk)[0]!r}. Listen to it; rewording usually helps.", stacklevel=2)
+        if v.kind != "phonon":
+            wav = wav * _gain(wav)                      # a service may send each piece at another loudness
+        pieces, said = _speak(chunk, wav, span, speed * _pace(v), speed)
         want, extra = _pause(toks[done:ix[said[0][0]]], speed)
         silence(extra + (max(want, 0.1) - PAD_HEAD - PAD_TAIL if done else 0))
         t0 = n / SR
@@ -732,18 +761,22 @@ def _render(text: str, toks, voice: str, speed: float):
     return _level(np.concatenate(audio)), words
 
 
-def _level(wav):
-    """Gated RMS to LOUDNESS, then a soft knee that keeps peaks under PEAK."""
+def _gain(wav):
+    """What brings the speech to LOUDNESS, by its gated RMS."""
     import numpy as np
     n = len(wav) // 1200
-    if not n:
-        return wav
     p = np.mean(wav[:n * 1200].reshape(n, 1200) ** 2, axis=1)
-    if p.max() < 1e-9:
-        return wav
+    if not n or p.max() < 1e-9:
+        return 1.0
     p = p[p > p.max() * 1e-3]
     p = p[p > p.mean() * 0.1]
-    wav = wav * (10 ** (LOUDNESS / 20) / np.sqrt(p.mean()))
+    return 10 ** (LOUDNESS / 20) / np.sqrt(p.mean())
+
+
+def _level(wav):
+    """To LOUDNESS, then a soft knee that keeps peaks under PEAK."""
+    import numpy as np
+    wav = wav * _gain(wav)
     knee = 0.6
     a = np.abs(wav)
     over = a > knee
@@ -754,8 +787,10 @@ def _level(wav):
 # ---------------------------------------------------------------- cache
 
 def _key(text, voice, speed):
-    lex = {w: how for w in re.findall(r"[^\W\d_]+", text) if (how := _entry(w))}
-    tag = json.dumps([VERSION, REPO, voice.lower(), round(float(speed), 3), text, lex], sort_keys=True, ensure_ascii=False)
+    v = voices.get(voice)
+    lex = {w: how for w in re.findall(r"[^\W\d_]+", text) if (how := _entry(w, v.respell))}
+    who = [v.repo, v.voice.lower()] if v.kind == "phonon" else [*v.identity(), round(v.natural, 3), v.entry.get("times", ""), v.entry.get("lag", 0.0)]
+    tag = json.dumps([VERSION, *who, round(float(speed), 3), text, lex], sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(tag.encode()).hexdigest()[:24]
 
 
@@ -796,51 +831,92 @@ def _write(text, key, wav, words, voice, speed) -> Clip:
 @contextlib.contextmanager
 def _one_process():
     """One narrating process at a time: two models at once do not fit an 8 GB machine. Not reentrant."""
+    from ltk.system import locked
     os.makedirs(CACHE_DIR, exist_ok=True)
     with _lock, open(os.path.join(CACHE_DIR, ".lock"), "w") as f:
-        try:
-            import fcntl
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                print("ltk: waiting for another narration to finish", file=sys.stderr, flush=True)
-                fcntl.flock(f, fcntl.LOCK_EX)
-        except (ImportError, OSError):
-            pass
-        yield
+        with locked(f, lambda: print("ltk: waiting for another narration to finish", file=sys.stderr, flush=True)):
+            yield
 
 
 # ---------------------------------------------------------------- the interface
 
-def cached(text, *, voice=VOICE, speed=1.0) -> Clip | None:
+def cached(text, *, voice="", speed=1.0) -> Clip | None:
     """The clip if it is already on disk."""
     return _read(text, _key(text, voice, speed))
 
 
-def synth(text, *, voice=VOICE, speed=1.0) -> Clip:
+def synth(text, *, voice="", speed=1.0) -> Clip:
     """Speak `text`. Cached on disk; loads the model only on a miss. For several texts use synth_many."""
-    return _read(text, _key(text, voice, speed)) or synth_many([text], voice=voice, speed=speed)[0]
+    return cached(text, voice=voice, speed=speed) or synth_many([text], voice=voice, speed=speed)[0]
 
 
-def synth_many(texts, *, voice=VOICE, speed=1.0, progress=None) -> list[Clip]:
+def _pieces(text, v):
+    toks = _tokens(text)
+    return [_script([toks[i] for i in ix], v.respell)[0] for ix in _chunks(toks, v.limit, v.hard)]
+
+
+def bill(texts, *, voice="", speed=1.0) -> tuple:
+    """(letters, dollars) that recording these would send and cost, without what is on disk already. Dollars are None if unknown."""
+    v = voices.get(voice)
+    new = [t for t in dict.fromkeys(texts) if not cached(t, voice=v, speed=speed)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        n = sum(len(s) for s in {s for t in new for s in _pieces(t, v)} if not os.path.exists(_keep(s, v, 1)))
+    return n, v.price(n, n / 14)            # about 14 letters a second
+
+
+def synth_many(texts, *, voice="", speed=1.0, progress=None) -> list[Clip]:
     """Speak several texts with one model load. `progress(done, total, clip)` is called after each."""
-    texts = list(texts)
-    out = []
+    texts, v, out = list(texts), voices.get(voice), []
 
     def finish(clip):
         out.append(clip)
         if progress:
             progress(len(out), len(texts), clip)
 
-    keys = [_key(t, voice, speed) for t in texts]
-    if all(_read(t, k) for t, k in zip(texts, keys)):
-        for t, k in zip(texts, keys):
-            finish(_read(t, k))
+    have = [cached(t, voice=v, speed=speed) for t in texts]
+    if all(have):
+        for clip in have:
+            finish(clip)
         return out
+    if v.problem():
+        raise NoVoice(v.problem())
     with _one_process():
-        for t, k in zip(texts, keys):
-            finish(_read(t, k) or _write(t, k, *_render(t, _tokens(t), voice, speed), voice, speed))
+        if v.kind != "phonon" and "natural" not in v.entry:
+            from ltk.voices.menu import measure
+            measure(v)                      # a voice that was never tested here
+        new = [t for t in dict.fromkeys(texts) if not cached(t, voice=v, speed=speed)]
+        with _together([s for t in new for s in _pieces(t, v)] if v.at_once > 1 else [], v) as wait:
+            for t in texts:
+                clip = cached(t, voice=v, speed=speed)
+                if not clip:
+                    for s in _pieces(t, v) if v.at_once > 1 else ():
+                        wait(s)
+                    clip = _write(t, _key(t, v, speed), *_render(t, _tokens(t), v, speed), v.voice if v.kind == "phonon" else v.name, speed)
+                finish(clip)
     return out
+
+
+@contextlib.contextmanager
+def _together(pieces, v):
+    """Ask a service for the first take of several pieces at once; gives a function that waits for one of them."""
+    from concurrent.futures import ThreadPoolExecutor
+    v.stop.clear()
+    pool = ThreadPoolExecutor(max(1, v.at_once))
+    jobs = {s: pool.submit(_said, s, v, 1) for s in dict.fromkeys(pieces)}
+
+    def wait(s):
+        try:
+            jobs[s].result()
+        except BadSound:                    # _take asks again
+            pass
+    try:
+        yield wait
+    except BaseException:
+        v.stop.set()                        # no new requests; what was asked for already still arrives, and is kept
+        raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
 
 
 # ---------------------------------------------------------------- estimate
@@ -869,12 +945,13 @@ def _word_secs(say: str, final: bool) -> float:
     return max(total, 0.06)
 
 
-def estimate(text, *, speed=1.0) -> Clip:
+def estimate(text, *, voice="", speed=1.0) -> Clip:
     """The clip `synth` would make, guessed from the text alone. Same words, no model, no audio."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         toks = _tokens(text)
-    t, words, i, speed = 0.0, [], 0, speed * RATE
+    v = voices.get(voice)
+    t, words, i, speed = 0.0, [], 0, speed * _pace(v) / v.natural
     while i < len(toks):
         j = i                                           # the marks before the next word
         while j < len(toks) and not toks[j].say:

@@ -350,12 +350,20 @@ def typeset_text(text, *, bold=False, italic=False, align="center", width=None) 
     The first baseline is y=0."""
     if align not in ("center", "left", "right"):
         raise ValueError(f"align must be 'center', 'left' or 'right', not {align!r}")
-    return _cached(["text", text, bool(bold), bool(italic), align, width],
+    return _cached(["text", text, bool(bold), bool(italic), align, width] + ["money"] * bool(_MONEY.search(text)),
                    lambda: _prose(text, bool(bold), bool(italic), align, width))
 
 
 _ESCAPES = {"$": "$", "%": "%", "&": "&", "#": "#", "_": "_", "{": "{", "}": "}", " ": " ", ",": "\u2009",
             "ldots": "…", "dots": "…", "textbackslash": "\\", "quad": "\u2003", "qquad": "\u2003\u2003"}
+
+
+_MONEY = re.compile(r"\$[.\d]")
+
+
+def _money(s, i, end):
+    """Is the $ at i an amount ("from $5 to $10") and not the start of math ("$2x$")? Math ends in a $ with no space before it and no digit after it."""
+    return bool(_MONEY.match(s, i, end)) and not re.compile(r"\$(?:\\.|[^$\\])*(?<!\s)\$(?!\d)", re.S).match(s, i, end)
 
 
 def _group(s, i, what):
@@ -380,7 +388,10 @@ def _scan(s, i, end, bold, italic, parts, out):
         out.append(("char", c, bold, italic, parts))
     while i < end:
         c = s[i]
-        if c == "$" or s.startswith("\\(", i):
+        if c == "$" and _money(s, i, end):
+            put(c)
+            i += 1
+        elif c == "$" or s.startswith("\\(", i):
             mark = "$$" if s.startswith("$$", i) else c
             close = "\\)" if c == "\\" else mark
             a = i + (2 if c == "\\" else len(mark))

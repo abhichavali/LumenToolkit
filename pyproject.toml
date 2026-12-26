@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "ltk"
 version = "1.0.0"
 description = "3Blue1Brown-style narrated math videos, written by agents: GPU-rendered, word-synced, no Manim, no LaTeX"
 requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE", "ltk/assets/tex/*.txt"]
 dependencies = ["numpy", "scipy", "sympy", "pillow", "skia-python>=138", "moderngl", "av>=14", "mini-racer", "ptts==0.10.*", "huggingface-hub"]
 
 [project.optional-dependencies]
@@ -16,7 +18,7 @@ chat = ["anthropic>=2"]
 ltk = "ltk.cli:main"
 
 [tool.setuptools]
-packages = ["ltk"]
+packages = ["ltk", "ltk.voices"]
 
 [tool.setuptools.package-data]
 ltk = ["assets/**/*"]

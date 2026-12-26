@@ -114,6 +114,8 @@ def _transcode(src, dst, codec, rate, audio, fps, h):
         vo = o.add_stream(codec, rate=fps, options={"preset": "medium", "tune": "animation"} if codec == "libx264" else {})
         cc = vo.codec_context
         cc.width, cc.height, cc.pix_fmt, cc.bit_rate, cc.gop_size, cc.time_base = w, h, "yuv420p", rate, int(fps * 5), 1 / fps
+        for k in ("colorspace", "color_primaries", "color_trc", "color_range"):  # without them a player has to guess the colors
+            setattr(cc, k, getattr(vi.codec_context, k))
         if ai:
             ao = o.add_stream("aac", rate=48000, layout="mono")
             ao.codec_context.bit_rate = audio
@@ -494,8 +496,8 @@ def _find(name, folders):
     if os.environ.get(env, "").strip():
         return os.environ[env].strip(), f"${env}"
     for f in (Path(d) / f".{name}" for d in folders):
-        if f.is_file() and f.read_text().strip():
-            return f.read_text().strip(), str(f)
+        if f.is_file() and f.read_text(encoding="utf-8").strip():
+            return f.read_text(encoding="utf-8").strip(), str(f)
     return None, None
 
 

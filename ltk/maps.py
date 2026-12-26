@@ -888,7 +888,7 @@ def SVG(src, height=5.0, color=None, stroke_width=2.0, fill_opacity=None):
     unless color= is given. Works with ShowCreation, Transform, Warp, Epicycles."""
     import os
     import xml.etree.ElementTree as ET
-    text = open(src).read() if len(src) < 1000 and os.path.exists(src) else src
+    text = open(src, encoding="utf-8").read() if len(src) < 1000 and os.path.exists(src) else src
     if "<" not in text:
         if not re.match(r"\s*[Mm][\s\d.+-]", text):
             raise FileNotFoundError(f"no SVG file {src!r} (and it isn't path data, which starts with M)")

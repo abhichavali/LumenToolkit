@@ -1,0 +1,62 @@
+name: test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+      LTK_AHEAD: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # These machines have no graphics card: Mesa draws on the processor instead
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -qy libegl1 libgl1 libgl1-mesa-dri libfontconfig1
+      - if: runner.os == 'Windows'
+        uses: ssciwr/setup-mesa-dist-win@v3
+      - name: Install as a new user would
+        if: runner.os != 'Windows'
+        run: ./install.sh
+      - name: Install as a new user would
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File install.ps1
+      - run: echo "PY=$([ -d .venv/Scripts ] && echo .venv/Scripts/python.exe || echo .venv/bin/python)" >> "$GITHUB_ENV"
+      - name: Make a small video with the installed command
+        run: PATH="$HOME/.local/bin:$PATH" $PY tests/smoke.py
+      - run: $PY tests/test_core.py
+        if: always()
+      - run: $PY tests/test_mathtex.py
+        if: always()
+      - run: $PY tests/test_space.py
+        if: always()
+      - run: $PY tests/test_preview.py
+        if: always()
+      - run: $PY tests/test_site.py
+        if: always()
+      - run: $PY tests/test_voice.py
+        if: always()
+      - run: $PY tests/test_voices.py
+        if: always()
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: video-${{ matrix.os }}
+          path: tests/out/smoke/
+          include-hidden-files: true
+          if-no-files-found: ignore

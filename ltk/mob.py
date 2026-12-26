@@ -665,6 +665,9 @@ class Mob(Timed):
     def set_radius(self, r): return self.set_width(2 * r)
     def set_length(self, n): return self.scale(n / max(self.get_length(), 1e-9))
     scale_to_fit_width, scale_to_fit_height = set_width, set_height
+    def stretch_to_fit_width(self, w, **kw): return self.set_width(w, True, **kw)
+    def stretch_to_fit_height(self, h, **kw): return self.set_height(h, True, **kw)
+    def insert_n_curves(self, n): return self      # shapes here can always turn into each other
 
     def space_out_submobjects(self, factor=1.5):
         c = self.get_center()
@@ -697,8 +700,10 @@ class Mob(Timed):
                 m.shift((0, y - b, 0))
         return self
 
-    def arrange_in_grid(self, n_rows=None, n_cols=None, buff=0.25, h_buff=None, v_buff=None, aligned_edge=ORIGIN):
-        n = len(self.subs)
+    def arrange_in_grid(self, n_rows=None, n_cols=None, buff=0.25, h_buff=None, v_buff=None, aligned_edge=ORIGIN, rows=None, cols=None):
+        n, n_rows, n_cols = len(self.subs), n_rows or rows, n_cols or cols
+        if isinstance(buff, (tuple, list)):
+            h_buff, v_buff = buff
         n_cols = n_cols or (math.ceil(n / n_rows) if n_rows else math.ceil(math.sqrt(n)))
         c = self.get_center()
         W = max(m.get_width() for m in self.subs) + (buff if h_buff is None else h_buff)

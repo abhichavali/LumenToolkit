@@ -325,6 +325,16 @@ def finished_scenes_are_rendered_ahead():
                 cli._later(v, True)
                 return [s.name for s in cli._settled(v, cli._codes(v))]
             assert look(text) == [] and not started, "seen once, it may still change"
+            v = load(f)
+            cli._later(v, True, {"two"})
+            assert [s.name for s in cli._settled(v, cli._codes(v))] == ["one", "two"]
+            started.clear(), os.remove(cli._note(v, ".codes"))
+            assert look(text) == []
+            v = load(open(f, "w").write(text.replace("Square", "Triangle")) and f)
+            cli._later(v, True, {"two"})
+            assert "two" in [s.name for s in cli._settled(v, cli._codes(v))], "changed, but checked before and clean now: it can be drawn"
+            started.clear(), os.remove(cli._note(v, ".codes")), os.remove(cli._note(v, ".working"))
+            assert look(text) == [] and not started
             assert look(text) == ["one", "two"] and len(started) == 1 and "work" in started[0]
             assert look(text.replace("Square", "Circle")) == ["one"], "an edited scene waits again"
             cli.work(SimpleNamespace(file=f))
@@ -468,7 +478,7 @@ def one(s):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             cli.main(["check", f, "--max", "0.5", "--no-board"])
-        assert re.search(r"Over 0.5 minutes by about \d+ words", out.getvalue()), out.getvalue()
+        assert re.search(r"Over 0.5 minutes: cut about \d+ words in one go \(0:28 is", out.getvalue()), out.getvalue()
         with C.Slowest(f) as slow:
             load(f)
         assert "heavy (v.py:4)" in (slow.report(6) or "") and slow.report(1) is None, slow.report(6)
@@ -508,6 +518,160 @@ def two(s):
         assert "(%d pictures)" % n in check("BLUE", "GREEN"), "still not looked at"
         assert Image.open(os.path.join(board, "new.jpg")).width > 1000            # this looks at it, too
         assert check("BLUE", "GREEN", ("new.jpg",)).count("(nothing new)") == 2
+
+
+def _cli(*a, stdin=""):
+    """(exit code, what it printed) of one ltk command."""
+    import contextlib
+    import io
+    import sys
+    from ltk import cli
+    was, sys.stdin = sys.stdin, io.StringIO(stdin)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as o:
+            code = cli.main(list(a))
+        return code, o.getvalue()
+    except SystemExit as e:
+        return 1, f"{e}"
+    finally:
+        sys.stdin = was
+
+
+@case
+def edits_in_blocks():
+    from ltk import cli
+    with Dir() as d:
+        f, text = os.path.join(d.d, "v.py"), 'from ltk import *\n@scene\ndef one(s):\n    a = Dot(color=RED)\n    b = Dot(color=RED)\n    s.add(a, b)\n    s.say("First this, then that.",\n          FadeIn(Circle()))\n    s.wait(1)\n'
+        go = lambda e: _cli("edit", f, "--no-board", "--no-voice", stdin=e)
+        now = lambda: open(f, encoding="utf-8").read()
+        open(f, "w").write(text)
+        code, out = go('<<<<\n    a = Dot(color=RED)\n====\n    a = Dot(color=BLUE)\n>>>>\n\n<<<<\n    s.say("First ~~~ FadeIn(Circle()))\n====\n    s.say("Only this.")\n>>>>\n')
+        assert code == 0 and "2 of 2 edits done" in out and "one: " in out, out
+        assert now() == text.replace("a = Dot(color=RED)", "a = Dot(color=BLUE)").replace('s.say("First this, then that.",\n          FadeIn(Circle()))', 's.say("Only this.")'), now()
+        open(f, "w").write(text)
+        code, out = go("<<<<\nDot(color=RED)\n====\nDot()\n>>>>\n<<<<\n    s.wait(2)\n====\n    s.wait(3)\n>>>>\n<<<<\n    s.wait(1)\n====\n    s.wait(1.5)\n>>>>")
+        assert code == 1 and "1 of 3 edits done" in out and "2 places (lines 4, 5)" in out and "line 9" in out and "NOT DONE: edits 1, 2" in out, out
+        assert now() == text.replace("wait(1)", "wait(1.5)") and open(os.path.join(d.d, ".ltk", "v.py.before")).read() == text
+        assert go("<<<< all\nDot(color=RED)\n====\nDot()\n>>>>")[0] == 0 and now().count("Dot()") == 2
+        for bad in ("<<<<\nx\n====\ny\n", "s.wait(1)\n====\n", "<<<<\nx\n>>>>\n"):
+            before = now()
+            assert "nothing changed" in go(bad)[1] and now() == before, bad
+        assert cli._changes("<<<<\na = 1\n====\n>>>>") == [("a = 1", "", False)], "an empty new text deletes"
+
+
+@case
+def the_finished_file_is_looked_at():
+    from PIL import Image
+    import ltk.render as R
+    R._engine = lambda: "test"
+    with Dir() as d:
+        f = os.path.join(d.d, "v.py")
+        text = "from ltk import *\n" + "".join(f"@scene\ndef {n}(s):\n    s.play(FadeIn(Square(color={c})))\n    s.wait({w})\n" for n, c, w in (("one", "RED", 9), ("two", "BLUE", 9)))
+        sheet = os.path.join(d.d, "out", "v.sheet.jpg")
+
+        def go(t, read=True):
+            open(f, "w").write(t)
+            out = _cli("render", f, "--height", "180", "--fps", "30")[1]
+            if read:
+                os.utime(sheet, (os.stat(sheet).st_mtime + 1, os.stat(sheet).st_mtime))
+            else:
+                os.utime(sheet, (os.stat(sheet).st_mtime - 1, os.stat(sheet).st_mtime))
+            return out
+        out = go(text, read=False)
+        assert "h264 320x180" in out and "one every" in out and "v.sheet.jpg" in out, out
+        assert "one every" in go(text), "nobody had looked yet"
+        assert Image.open(sheet).size[1] == 236, "two or three pictures in a row"
+        assert "which you've read" in go(text), "now they have"
+        assert "what's new in it (two)" in go(text.replace("BLUE", "GREEN"), read=False), "one scene changed"
+        assert "what's new in it (two)" in go(text.replace("BLUE", "GREEN")), "still unread"
+        assert "which you've read" in go(text.replace("BLUE", "GREEN"))
+
+
+@case
+def boards_show_what_differs():
+    from ltk.check import lint_scene, still_stretches, storyboard
+
+    def f(s):
+        a = Square(fill_opacity=1)
+        s.add(a)
+        s.wait(8)
+        s.play(a.animate.shift(4 * RIGHT), run_time=0.5)
+        s.play(a.animate.shift(4 * LEFT), run_time=0.5)
+        s.play(FadeIn(Circle(3, color=RED, fill_opacity=1)), run_time=0.3)
+        s.wait(3)
+        s.clear(run_time=0.2)
+        s.wait(8)
+    with Dir() as d:
+        s = build(f)
+        lint_scene(s)
+        shot = storyboard(s, os.path.join(d.d, "x.jpg"))
+        at = [float(c.split("@")[1].split()[0]) for _, c, _ in shot]
+        assert any(9.3 < t < 12.4 for t in at) and at == sorted(at), f"the red circle isn't on it: {at}"
+        assert [(round(a, 1), round(b, 1)) for a, b in still_stretches(s)] == [(0, 8), (12.5, 20.5)], still_stretches(s)
+
+
+@case
+def manim_names():
+    def f(s):
+        a, b = Square(), Circle().shift(RIGHT)
+        s.add(a, b)
+        s.play(ApplyMethod(a.shift, UP), FadeToColor(b, RED), run_time=0.2)
+        near(a.get_center(), UP), near(b.get_center(), RIGHT)
+        ax = Axes((0, 1), (0, 1), axis_config=dict(stroke_color=GREY), x_axis_config=dict(numbers_to_include=[1]))
+        g, h = ax.get_graph(lambda x: x), ax.get_graph(lambda x: x * x)
+        near(ltk.get_area(ax.get_area(g, (0, 1), bounded_graph=h)), ltk.get_area(ax.get_area(g, (0, 1), graph2=h)), 1e-9)
+        assert len(ltk.Star(5).get("geom").pts) >= 10 and ltk.BraceLabel(a, "n")[1].tex == "n"
+        near(ltk.get_area(ltk.AnnularSector(1, 2, PI)), 1.5 * PI, 0.01)
+        t = ltk.TangentLine(Circle(), 0.25)
+        near(t.get_center(), UP, 0.01), near(t.get_height(), 0, 0.02)
+        lab = Tex("x")
+        ltk.always(lab.next_to, b, UP), ltk.f_always(a.move_to, lambda: b.get_center())
+        s.add(lab)
+        s.play(b.animate.shift(2 * RIGHT), s.camera.frame.animate.scale(1.5), run_time=0.2)
+        near(Group(*[Dot() for _ in range(6)]).arrange_in_grid(rows=2, cols=3, buff=(1, .5)).get_width(), 2 + 3 * Dot().get_width(), 1e-6)
+    build(f)
+
+
+@case
+def checking_numbers():
+    with Dir() as d:
+        f = d.put("numbers.py", "import numbers, sys, numpy as np\nassert numbers.Number and sys.argv[1:] == ['a', '-b'], sys.argv\nprint(np.arange(3).sum() + 0.25)\n") or os.path.join(d.d, "numbers.py")
+        argv, path = list(sys.argv), list(sys.path)
+        try:
+            assert _cli("py", f, "a", "-b") == (0, "3.25\n")
+            assert _cli("py", stdin="from ltk import *\nprint(round(PI, 2))") == (0, "3.14\n")
+            assert _cli("py", os.path.join(d.d, "none.py"))[0] == 1
+        finally:
+            sys.argv[:], sys.path[:] = argv, path
+        from ltk import cli
+        class V: path = os.path.join(d.d, "v.py")      # the background worker starts in the folder of the video, beside that numbers.py
+        assert cli._python("import numpy; print('here')", V).wait() == 0
+
+
+@case
+def dollars_and_math():
+    from ltk import mathtex
+    for text, maths in (("$25 each", 0), ("from $5 to $10", 0), ("($5)/($6)", 0), ("a $.50 coin", 0), ("$1/$2", 0), ("$2x$ is math", 1), ("costs $3 for $n$ of them", 1), ("$100$", 1), (R"\$5 and $x$", 1), ("$1,000 and $x^2$", 1)):
+        lay = mathtex.typeset_text(text)
+        n = len({sp for sp in lay.spans if lay.plain[sp[0]] == "$" and sp[1] - sp[0] > 1})
+        assert n == maths, (text, n)
+    raises(mathtex.TexError, lambda: mathtex.typeset_text("an $x left open"))
+
+
+@case
+def how_long_the_picture_rests():
+    from ltk.check import rests
+
+    def f(s):
+        c = Circle()
+        s.add(c)
+        s.say("One two three four five six seven eight nine ten, and here nothing at all happens while I talk.")
+        s.play(c.animate.shift(RIGHT), run_time=6)
+    s = build(f)
+    share, by, still = rests([s])
+    talk = s.beats[0].t1
+    assert abs(share - talk / s.duration) < 0.05 and by == [(share, "t")] and len(still) == 1, (share, by, still)
+    assert still[0][1:3] == ("t", 0.0) and still[0][3].startswith("One two three"), still
 
 
 @case
@@ -1148,7 +1312,7 @@ def every_name_in_the_api_exists():
     missing = [n for n in sorted(names) if not hasattr(ltk, n) and not re.fullmatch(r"[A-Z]_?[A-E]?", n)]
     assert not missing, f"not exported: {missing}"
     ax = Axes()
-    pool = [ax, ComplexPlane(), NumberLine((0, 10), width=8), BarChart([1]), Matrix([[1]]), Cells([1]), Tex("x"), ax.get_graph(np.sin), Scene("x"), Scene("x").frame, np]
+    pool = [ax, ComplexPlane(), NumberLine((0, 10), width=8), BarChart([1]), Matrix([[1]]), Cells([1]), Tex("x"), ax.get_graph(np.sin), Scene("x"), Scene("x").frame, np, ltk.voice]
     pool += [Scene("y").say("one"), Space(), StreamLines(lambda x, y: (1, 0), x_range=(0, 1), y_range=(0, 1))] + [c for c in vars(ltk).values() if isinstance(c, type)]
     CLOCK.scene = None
     meths = set(re.findall(r"(?<=[\w)\]])\.([a-z]\w+)|`\.([a-z]\w+)", "`" + "` `".join(re.findall(r"`([^`]+)`", txt.replace("```", "")))))
@@ -1456,6 +1620,9 @@ def cache_keys_change_exactly_when_they_should():
                 ("colors", BASE.replace('"x": BLUE', '"x": RED'), {"one", "two", "three"}),
                 ("an unused constant", BASE.replace("UNUSED = 5", "UNUSED = 6"), set()),
                 ("a comment", BASE.replace("K = 1.0", "# note\n\nK = 1.0"), set()),
+                ("the docstring", '"""What it is about."""\n' + BASE, set()),
+                ("a check", BASE.replace("UNUSED = 5", "UNUSED = 5\nassert K == 1 and size < UNUSED"), set()),
+                ("a check that does something", BASE.replace("UNUSED = 5", "UNUSED = [5]\nassert UNUSED.pop()"), {"one", "two", "three"}),
                 ("a new scene", BASE + "\n\n@scene\ndef four(s):\n    s.wait(1)\n", {"four"})):
             got = changed(text)
             assert got == want, f"{what} changed: re-renders {sorted(got)}, expected {sorted(want)}"
@@ -1556,6 +1723,34 @@ def the_mp4():
         c = av.open(out)
         assert c.streams.video[0].frames == round(w.duration * 60), "frame count after reusing scenes"
         c.close()
+        # LTK's own code changes: a scene is drawn again only if its picture changes with it
+        names, go = [s.name for s in w.scenes], lambda **k: render(w, out, fps=60, height=180, **k)
+        drawn = lambda r: [x[0] for x in r["scenes"] if x[1]]
+        R._engine = lambda: "newer"
+        r = go()
+        assert r["kept"] == names and not drawn(r), f"same pictures, but it drew {drawn(r)}"
+        r = go()
+        assert not r["kept"] and not drawn(r), "the second time it needn't even ask"
+        import skia
+        R._engine, color = lambda: "newest", skia.Color4f
+        try:      # the box is there for 0.2 s, between two keyframes
+            skia.Color4f = lambda r, g, b, a: color(r * 0.8, g * 0.8, b * 0.8, a)
+            r = go()
+            assert drawn(r) == names and not r["kept"], f"darker colors, but it kept {r['kept']}"
+        finally:
+            skia.Color4f = color
+        R._engine = lambda: "latest"
+        assert drawn(go()) == names, "and back again"
+        R._engine = lambda: "last"
+        assert drawn(go(cache=False)) == names, "--fresh doesn't ask"
+        # scenes from two encoders can't be joined: all come from the one in use
+        os.environ["LTK_X264"] = ""
+        w = d.load(MOVIE.replace("0.233", "0.3"), speak=lambda text, **k: _beep(d.d, text))
+        go()
+        with av.open(out) as c:
+            assert len(list(c.decode(video=0))) == round(w.duration * 60), "a player can't read all of it"
+        old = [f for f in os.listdir(os.path.join(d.d, ".ltk")) if f.endswith("-180p60-1.0.mp4")]
+        assert len({R._coding(os.path.join(d.d, ".ltk", f)) for f in old}) == 1 and len(old) == 3, old
 
 
 @case

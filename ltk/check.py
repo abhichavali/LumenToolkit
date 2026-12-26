@@ -9,6 +9,7 @@ from .geom import ID, M as MOVE, Z as CLOSE, apply, mul, scale_of
 from .mob import CLOCK, FRAME_HEIGHT, FRAME_WIDTH, INF, Group, Live
 from .voice import shown
 from .shapes import DotCloud, GlowDot, Image, Shader
+from .system import notes_reading
 
 CLICHES = ("in this video", "let's dive", "dive into", "without further ado", "have you ever wondered", "buckle up", "it turns out that",
            "simply put", "in conclusion", "to summarize", "to recap", "key takeaway", "fascinating", "game changer", "game-changer",
@@ -307,11 +308,9 @@ def lint_scene(sc):
             add(b.t1, ("over", b.t0), f"this line's animations run {b.over:.1f} s past its last word: shorten them, or put the silent part in its own s.play")
         if n > 60:
             add(b.t0, ("long", b.t0), f"line of {n} words: split it so the picture can answer it")
-    edge = 0.0
-    for a, b in ev + [(sc.duration, sc.duration)]:
-        if a - edge > 12 and any(x.t0 < a and x.t1 > edge for x in sc.beats) and not _alive(sc, edge, a):
-            add(edge, ("still", round(edge)), f"nothing moves for {a - edge:.0f} s while the narrator talks")
-        edge = max(edge, b)
+    for a, b in still_stretches(sc, 12):
+        if any(x.t0 < b and x.t1 > a for x in sc.beats):
+            add(a, ("still", round(a)), f"nothing moves for {b - a:.0f} s while the narrator talks")
     talk = sorted((b.t0, b.t1) for b in sc.beats)
     edge = 0.0
     for a, b in talk + [(sc.duration, sc.duration)]:
@@ -339,6 +338,29 @@ def lint_scene(sc):
     return sorted(out)
 
 
+def still_stretches(sc, least=5.0):
+    """[(from, to)] in the scene: where the picture stands still for longer than this."""
+    ev = sorted((a, b) for a, b, n in sc.plays if n not in ("Sound", "Clicks", "Wait"))
+    out, edge = [], 0.0
+    for a, b in ev + [(sc.duration, sc.duration)]:
+        if a - edge > least and not _alive(sc, edge, a):
+            out.append((edge, a))
+        edge = max(edge, b)
+    return out
+
+
+def rests(scenes):
+    """How much of the time the picture stands still for 2 s or more, over all and by scene, and the stretches: (seconds, scene, from, what is being said)."""
+    out, by, all_ = [], [], sum(s.duration for s in scenes)
+    for s in scenes:
+        st = still_stretches(s, 2.0)
+        by.append((sum(b - a for a, b in st) / s.duration, s.name))
+        for a, b in st:
+            said = [w.text for x in s.beats for w in x.clip.words if a - 0.2 <= x.t0 + w.start < b - 0.5]
+            out.append((b - a, s.name, a, " ".join(said[:6])))
+    return sum(x[0] for x in out) / max(all_, 1e-9), sorted(by, reverse=True), sorted(out, reverse=True)
+
+
 # what puts a thing on screen, points at it or takes it away, but doesn't change it
 ENTRANCES = {"FadeIn", "FadeOut", "Write", "Unwrite", "ShowCreation", "Uncreate", "DrawBorderThenFill", "GrowFromCenter", "GrowFromPoint", "GrowFromEdge",
              "GrowArrow", "ShrinkToCenter", "Dim", "Undim", "Indicate", "Flash", "FlashAround", "ShowPassingFlash", "CircleIndicate", "Wait", "Sound", "Clicks"}
@@ -348,9 +370,11 @@ def _lopsided(sc, step=2.0, least=15.0):
     """[(side, from, to)]: stretches where one half of the frame holds next to nothing; or "black" or "thin", where all of it does.
     What counts is how many small patches have something in them, not how bright it is: a line of text weighs as much as a filled bar."""
     from .render import frame
-    ts, sides, lit = np.arange(step / 2, sc.duration, step), [], []
+    ts, sides, lit, sc.glances = np.arange(step / 2, sc.duration, step), [], [], []
     for t in ts:
-        a = frame(sc, float(t), 320).max(-1)
+        a = frame(sc, float(t), 320)
+        sc.glances.append((float(t), _gist(a)))      # storyboard() picks from these
+        a = a.max(-1)
         lit.append(a[:176].reshape(11, 16, 20, 16).max((1, 3)) > 40)
         n = lit[-1].sum(0)  # lit patches in each of 20 columns
         left, right = n[:9].sum(), n[11:].sum()  # of 99 each
@@ -382,6 +406,9 @@ def _alive(sc, a, b):
         return False
 
 
+def _gist(a): return a[:176, :320].reshape(22, 8, 40, 8, 3).mean((1, 3), dtype=np.float32)
+
+
 def moments(sc, most=12):
     """Times worth looking at: just before each narration line ends or the picture is cleared."""
     ts = [min(getattr(b, "after", b.t1), sc.duration) - 0.06 for b in sc.beats] or list(np.linspace(0.5, max(0.6, sc.duration - 0.1), 6))
@@ -398,7 +425,7 @@ def moments(sc, most=12):
 
 def _font(px):
     from PIL import ImageFont
-    for p in ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/HelveticaNeue.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+    for p in ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/HelveticaNeue.ttc", "arial.ttf", "DejaVuSans.ttf"):
         if os.path.exists(p):
             return ImageFont.truetype(p, px)
     return ImageFont.load_default(px)
@@ -445,78 +472,107 @@ class Slowest:
                 "keep its result with kept((everything it depends on), lambda: array)") if part > 0.3 else None
 
 
-def sheet(tiles, path, cols=3, width=512):
+GAP = 16      # every picture starts on a multiple of 16, so that JPEG treats it the same wherever it stands, and two equal ones stay equal
+
+
+def sheet(tiles, path, cols=3, width=512, cap=48):
     """tiles: [(rgb array, caption)] -> one captioned image, and its pictures as they came out of the JPEG (read from memory: opening the file would count as seeing it)."""
     import io
     from PIL import Image as I, ImageDraw
     import textwrap
-    h, cap = round(width * 9 / 16), 46
+    h = round(width * 9 / 16)
     rows = math.ceil(len(tiles) / cols)
-    im = I.new("RGB", (cols * width + (cols - 1) * 6, rows * (h + cap)), (38, 38, 42))
+    im = I.new("RGB", (cols * width + (cols - 1) * GAP, rows * (h + cap)), (38, 38, 42))
     d, f = ImageDraw.Draw(im), _font(14)
     for i, (a, c) in enumerate(tiles):
-        x, y = (i % cols) * (width + 6), (i // cols) * (h + cap)
+        x, y = (i % cols) * (width + GAP), (i // cols) * (h + cap)
         im.paste(I.fromarray(a).resize((width, h), I.LANCZOS), (x, y))
         lines = textwrap.wrap(c, 72)
-        d.multiline_text((x + 6, y + h + 5), "\n".join(lines[:1] + ([lines[1][:69] + ("..." if len(lines) > 2 else "")] if len(lines) > 1 else [])), font=f, fill=(225, 225, 225), spacing=3)
+        d.multiline_text((x + 6, y + h + (5 if cap > 30 else 1)), "\n".join(lines[:1] + ([lines[1][:69] + ("..." if len(lines) > 2 else "")] if len(lines) > 1 else [])), font=f, fill=(225, 225, 225), spacing=3)
     f = io.BytesIO()
     im.save(f, "JPEG", quality=88)
     with open(path, "wb") as o:
         o.write(f.getvalue())
-    return _cells(I.open(f), width)
+    return _cells(I.open(f), width, cap)
+
+
+def opened(path):
+    """Has someone read this file since it was written?"""
+    try:
+        st = os.stat(path)
+        return st.st_atime_ns > st.st_mtime_ns or not notes_reading(os.path.dirname(path))
+    except FileNotFoundError:
+        return False
 
 
 class Seen:
-    """What whoever reads the boards has seen: a board counts as seen once its file has been opened after it was written (macOS keeps
-    the time of the first reading), or once the sheet of new pictures has. Until then the pictures seen before it are what a new one is compared with."""
+    """What whoever reads the boards has seen: a board counts as seen once its file has been opened after it was written (where the disk
+    keeps the time of reading; elsewhere, once the next check comes), or once the sheet of new pictures has. Until then the pictures seen before it are what a new one is compared with."""
 
     def __init__(self, folder):
         self.dir, self.keep = folder, os.path.join(folder, ".seen")
         os.makedirs(self.keep, exist_ok=True)
-        self.all_new = self._opened("new.jpg")
+        new = [x for x in os.listdir(folder) if re.fullmatch(r"new\d*\.jpg", x)]
+        self.all_new = bool(new) and all(self._opened(x) for x in new)
 
-    def _opened(self, name):
-        try:
-            st = os.stat(os.path.join(self.dir, name))
-            return st.st_atime_ns > st.st_mtime_ns
-        except FileNotFoundError:
-            return False
+    def _opened(self, name): return opened(os.path.join(self.dir, name))
 
-    def last(self, scene):
-        """The pictures of this scene that were last seen, or None."""
+    def _note(self, scene, folder=None): return os.path.join(folder or self.keep, f".{scene}.code")
+
+    def drawn(self, scene, code):
+        """Remember which code the board that was just made shows."""
+        with open(self._note(scene, self.dir), "w", encoding="utf-8") as f:
+            f.write(code)
+
+    def last(self, scene, code=None):
+        """The pictures of this scene that were last seen, or None; "same" if its code was this one then: only the voice's timing can differ."""
         from PIL import Image as I
         now, before = os.path.join(self.dir, scene + ".jpg"), os.path.join(self.keep, scene + ".jpg")
         if os.path.exists(now) and (self._opened(scene + ".jpg") or self.all_new and os.path.exists(before)):
             os.replace(now, before)
+            if os.path.exists(self._note(scene, self.dir)):
+                os.replace(self._note(scene, self.dir), self._note(scene))
         if not os.path.exists(before):
             return None
+        if code and os.path.exists(self._note(scene)):
+            with open(self._note(scene), encoding="utf-8") as f:
+                if f.read() == code:
+                    return "same"
         with I.open(before) as im:
             return _cells(im)
 
 
-def _cells(im, width=512):
-    h, cap = round(width * 9 / 16), 46
+def _cells(im, width=512, cap=48):
+    h = round(width * 9 / 16)
     a = np.asarray(im.convert("RGB"), np.int16)
-    return [a[y:y + h, x:x + width] for y in range(0, a.shape[0], h + cap) for x in range(0, a.shape[1], width + 6)]
+    return [a[y:y + h, x:x + width] for y in range(0, a.shape[0], h + cap) for x in range(0, a.shape[1], width + GAP)]
 
 
 def new_pictures(old, shot):
     """Of the tiles of a storyboard, those that look like none of these pictures. Captions don't count."""
-    return [(a, c) for a, c, x in shot if all((np.abs(x - o).max(-1) > 60).mean() > 0.0015 for o in old)] if old else []
+    return [(a, c) for a, c, x in shot if all((np.abs(x - o).max(-1) > 30).mean() > 0.0008 for o in old)] if old else []
 
 
 def storyboard(sc, path, most=12):
+    """The scene in 6 to 12 pictures, one for every 5 or 6 seconds: the end of each line, and between those the moments that look least like the ones already there."""
     from .render import frame
-    ms = moments(sc, most)
-    tiles = [(t, shown(b.text) if b else "") for t, b in ms]
-    room = min(most, max(3 * math.ceil(len(tiles) / 3), 6 if len(tiles) > 2 else 4)) - len(tiles)
-    mids = sorted(((e - a, a + 0.45 * (e - a)) for a, e, n in sc.plays if e - a > 0.7 and n != "FadeOut"), reverse=True)
-    for _ in range(room):  # fill the sheet with moments mid-motion, far from the ones already there
-        mids = [m for m in mids if min(abs(m[1] - t) for t, _ in tiles) > 0.6]
-        if not mids:
+    tiles = [(t, shown(b.text) if b else "") for t, b in moments(sc, most)]
+    if not sc.beats:      # nothing is said: its start, middle and end, and what differs from them
+        tiles = [tiles[i] for i in sorted({0, len(tiles) // 2, len(tiles) - 1})]
+    if not hasattr(sc, "glances"):
+        _lopsided(sc)
+    want = min(most, 3 * math.ceil(max(len(tiles), sc.duration / 6, 6 if len(tiles) > 2 else 4) / 3))
+    seen = [_gist(frame(sc, t, 320)) for t, _ in tiles]
+    unlike = lambda g: min(float((np.abs(g - x).max(-1) > 12).mean()) for x in seen)
+    left = [(t, g) for t, g in sc.glances]
+    while len(tiles) < want:
+        left = [(t, g) for t, g in left if min(abs(t - x) for x, _ in tiles) > 0.9]
+        far = [(unlike(g), t, g) for t, g in left]
+        if not far or max(far, key=lambda x: x[0])[0] < 0.004:      # the rest looks the same
             break
-        t = max(mids, key=lambda m: min(m[0], 3) + min(3, min(abs(m[1] - x) for x, _ in tiles)))[1]
-        tiles.append((t, "(mid-motion)"))
+        _, t, g = max(far, key=lambda x: x[0])
+        tiles.append((t, "(in between)"))
+        seen.append(g)
     n = len(tiles)
     tiles = [(frame(sc, t, 960), f"{sc.name}@{t:.1f}  {c}") for t, c in sorted(tiles)]
     return [(a, c, x) for (a, c), x in zip(tiles, sheet(tiles, path, cols=2 if n <= 4 else 3))]

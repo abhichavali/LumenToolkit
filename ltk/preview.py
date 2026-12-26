@@ -28,6 +28,8 @@ import traceback
 import urllib.parse
 import wave
 
+from ltk.system import detached
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SR = 24000
@@ -40,7 +42,7 @@ def _own(file, home):
     """Is this a file the person wrote (not the toolkit, not a library)?"""
     f = os.path.abspath(file)
     return (f.startswith(home + os.sep) and not f.startswith(HERE + os.sep)
-            and not re.search(r"/(site-packages|\.venv|venv|\.ltk|\.git|node_modules)/", f))
+            and not re.search(r"/(site-packages|\.venv|venv|\.ltk|\.git|node_modules)/", f.replace(os.sep, "/")))
 
 
 def _explain(exc, home, scene=None, at=None):
@@ -87,17 +89,19 @@ def _describe(v):
         beats = []
         for b in s.beats:
             if not b.clip.path:
-                drafts.append(os.path.join(voice.CACHE_DIR, voice._key(b.clip.text, voice.VOICE, 1.0) + ".wav"))
+                drafts.append(os.path.join(voice.CACHE_DIR, voice._key(b.clip.text, "", b.speed) + ".wav"))
             beats.append(dict(t0=round(b.t0, 3), t1=round(b.t1, 3), text=_pieces(b.text, b.clip.words), clip=b.clip.path))
         scenes.append(dict(name=s.name, title=s.title, start=s.start, duration=s.duration, sounds=[(t, d, p) for t, d, p in sound.clips(s)] if s.sounds else [], beats=beats))
     return dict(title=v.title, duration=v.duration, scenes=scenes, drafts=drafts)
 
 
-def _worker(rfd, wfd, path):
-    out, jobs, home = os.fdopen(wfd, "wb"), queue.SimpleQueue(), os.path.dirname(path)
+def _worker(path):
+    rfd, out, jobs, home = os.dup(0), os.fdopen(os.dup(1), "wb"), queue.SimpleQueue(), os.path.dirname(path)
+    os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+    os.dup2(2, 1)  # whatever the video prints belongs in the terminal, not between the frames
 
     def listen():
-        with os.fdopen(rfd) as f:
+        with os.fdopen(rfd, encoding="utf-8") as f:
             for line in f:
                 jobs.put(json.loads(line))
         os._exit(0)  # the server is gone, or is done with this version
@@ -167,17 +171,13 @@ def _worker(rfd, wfd, path):
 
 class Worker:
     """The server's end of one version."""
-    BOOT = ("import sys; sys.path[0] = sys.argv[1]; from ltk.preview import _worker; "
-            "_worker(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])")
+    BOOT = "import sys; sys.path[0] = sys.argv[1]; from ltk.preview import _worker; _worker(sys.argv[2])"
 
     def __init__(self, path):
-        r1, w1 = os.pipe()
-        r2, w2 = os.pipe()
-        self.proc = subprocess.Popen([sys.executable, "-c", self.BOOT, ROOT, str(r1), str(w2), path], pass_fds=(r1, w2),
-                                     stdin=subprocess.DEVNULL, start_new_session=True)
-        os.close(r1)
-        os.close(w2)
-        self.tx, self.rx = os.fdopen(w1, "wb", 0), os.fdopen(r2, "rb")
+        self.proc = subprocess.Popen([sys.executable, "-c", self.BOOT, ROOT, path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                                     **detached())
+        self.tx, self.rx = self.proc.stdin, os.fdopen(os.dup(self.proc.stdout.fileno()), "rb")
+        self.proc.stdout.close()
 
     def recv(self):
         head = self.rx.read(struct.calcsize(HEAD))

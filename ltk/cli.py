@@ -1,10 +1,13 @@
 """ltk: check, look at, watch and render a video file."""
 import argparse
 import json
+import math
 import os
 import re
 import sys
 import time
+
+from .system import alive, detached, lower_priority
 
 
 def _say(*a): print(*a, flush=True)
@@ -17,20 +20,35 @@ def _load(a, synth=False):
     from . import voice
     from .scene import load
     only = a.scene.split(",") if getattr(a, "scene", None) else None
+    voice.use("")                       # the file itself may name another
     v = load(a.file, only=only)
     need = v.unvoiced() if synth else {}
     if need:
-        t, k = time.time(), sum(map(len, need.values()))
-        _say(f"voicing {k} new lines...")
-        for speed, lines in need.items():
-            voice.synth_many(lines, speed=speed, progress=lambda i, n, *_: _tick(f"voice {i}/{n}"))
-        voice.unload()
+        t, k, who = time.time(), sum(map(len, need.values())), voice.voices.get()
+        _say(f"voicing {k} new lines..." + (f" {_bill(need.items(), who)}" if who.paid else ""))
+        try:
+            for speed, lines in need.items():
+                voice.synth_many(lines, speed=speed, progress=lambda i, n, *_: _tick(f"voice {i}/{n}"))
+        except voice.NoVoice as e:
+            have = sum(bool(voice.cached(x, speed=speed)) for speed, lines in need.items() for x in lines)
+            raise voice.NoVoice(f"{e}" + (f"\n{have} of {k} lines are recorded and kept: the same command goes on from there." if have else "")) from None
+        finally:
+            voice.unload()
         _tick("")
         _say(f"voice: {k} new lines in {time.time() - t:.0f} s")
         v = load(a.file, only=only)
     if not v.scenes and not v.errors:
         sys.exit(f"{a.file}: no scenes{' match ' + a.scene if only else ''}. Mark functions with @scene.")
     return v
+
+
+def _bill(need, who):
+    """What recording {speed: lines} would send to a service."""
+    from . import voice
+    from .voices.menu import dollars
+    got = [voice.bill(lines, speed=speed) for speed, lines in need]
+    cost = None if any(d is None for _, d in got) else sum(d for _, d in got)
+    return f"{sum(n for n, _ in got):,} letters go to {who.about}, {dollars(cost)}"
 
 
 def _note(v, end):
@@ -41,55 +59,128 @@ def _note(v, end):
 
 def _alive(mark):
     try:
-        os.kill(int(open(mark).read()), 0)
-        return True
+        with open(mark, encoding="utf-8") as f:
+            return alive(int(f.read()))
     except (OSError, ValueError):
         return False
 
 
 def _codes(v):
     try:
-        return json.load(open(_note(v, ".codes")))
+        with open(_note(v, ".codes"), encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, ValueError):
         return {}
 
 
+def _inspect(v, path):
+    """Look at the finished file the way someone checking it would: what it is, whether it speaks and moves, and one sheet of its pictures."""
+    import av
+    import numpy as np
+    from . import check as C
+    with av.open(path) as c:         # the file itself, not the plan of it
+        off = [s.type for s in c.streams if abs(float(s.duration * s.time_base) - v.duration) > 0.1]
+        if off or len(c.streams) < 2:
+            _say(f"WARNING: {' and '.join(off) or 'sound'} of the file {'differs in length from the script' if off else 'is missing'}")
+        x = c.streams.video[0].codec_context
+        said = f"the file: {x.name} {x.width}x{x.height}"
+        if c.streams.audio:
+            rate, top, quiet, k, at = c.streams.audio[0].codec_context.sample_rate, 0.0, 0.0, 0.0, 0.0
+            for f in c.decode(audio=0):
+                y = f.to_ndarray().astype(np.float32) / (32768 if f.format.name.startswith("s16") else 1)
+                top = max(top, float(np.abs(y).max()))
+                if float((y * y).mean()) > 1.6e-5:      # -48 dB
+                    quiet = f.time + f.samples / rate
+                elif f.time + f.samples / rate - quiet > k:
+                    k, at = f.time + f.samples / rate - quiet, quiet
+            said += f", sound {rate / 1000:g} kHz, peak {top:.2f}, longest silence {k:.1f} s at {_mmss(at)}"
+    base, folder = os.path.splitext(path)[0], os.path.dirname(path) or "."
+    was = [os.path.join(folder, x) for x in os.listdir(folder) if re.fullmatch(re.escape(os.path.basename(base)) + r"\.sheet\d*\.jpg", x)]
+    note, keys, read = os.path.join(folder, ".ltk", os.path.basename(base) + ".sheet"), {s.name: s.key for s in v.scenes}, {}
+    if was and os.path.exists(note):
+        with open(note, encoding="utf-8") as f:
+            read, shown = json.load(f)
+        if all(C.opened(x) for x in was):      # whoever checks has seen these scenes in a finished file
+            read.update(shown)
+    fresh = {n for n, k in keys.items() if read.get(n) != k}
+    for x in was if fresh else ():
+        os.remove(x)
+    if not fresh:
+        return said + f"\nits pictures are the ones on {' '.join(sorted(was))}, which you've read"
+    n = max(1, round(v.duration / 8))
+    n = 40 if 40 < n <= 60 else min(80, n)
+    want, tiles = [t for t in (v.duration * (i + 0.5) / n for i in range(n)) if v.locate(t)[0].name in fresh], []
+    want = want or [next(s.start + s.duration / 2 for s in v.scenes if s.name in fresh)]
+    with av.open(path) as c:
+        c.streams.video[0].codec_context.skip_frame = "NONKEY"      # one picture every 2 s, and quick
+        near = None
+        for f in c.decode(video=0):
+            while want and near and abs(near.time - want[0]) <= abs(f.time - want[0]):
+                tiles.append(near)
+                want.pop(0)
+            near = f
+        tiles += [near] * bool(want)
+    sheets = []
+    for i in range(0, len(tiles), 40):
+        pics = []
+        for f in tiles[i:i + 40]:
+            s, t = v.locate(f.time)
+            pics.append((f.reformat(width=768, height=432, format="rgb24").to_ndarray(), f"{s.name}@{t:.0f}"))
+        sheets.append(f"{base}.sheet{i // 40 + 1 if i else ''}.jpg")
+        C.sheet(pics, sheets[-1], cols=min(5, max(1, len(pics))), width=384, cap=20)
+    os.makedirs(os.path.dirname(note), exist_ok=True)
+    with open(note, "w", encoding="utf-8") as f:
+        json.dump([read, {n: keys[n] for n in fresh}], f)
+    what = f"{len(tiles)} frames pulled from the finished mp4, one every {v.duration / n:.0f} s, all scenes" if len(fresh) == len(v.scenes) else f"{len(tiles)} frames pulled from the finished mp4, of what's new in it ({', '.join(s.name for s in v.scenes if s.name in fresh)})"
+    return said + f"\n{what}: {' '.join(sheets)}"
+
+
 def _settled(v, codes):
-    """Scenes with a voice whose code was the same at two checks in a row, and that aren't rendered yet."""
+    """Scenes with a voice that seem finished and aren't rendered yet: the code was the same at two checks in a row, or, from the second check on, nothing was found."""
     from .render import scene_file
     d = os.path.join(os.path.dirname(v.path), "out", ".ltk")
     return [s for s in v.scenes if codes.get(s.name, [None, 0])[0] == s.code and codes[s.name][1] > 1 and not any(b.clip.draft for b in s.beats)
             and not os.path.exists(scene_file(v, s, d, 60, 1080, 1.0)[0])]
 
 
-def _later(v, whole):
+def _later(v, whole, clean=()):
     """After a check, a quiet background process records the voice that's missing, then renders the scenes that seem finished: by the time
     someone asks for the video, most of it is there."""
     if os.environ.get("LTK_VOICE") == "off":
         return
     from . import voice
     was, need = _codes(v), [b for s in v.scenes for b in s.beats if b.clip.draft]
-    now = {s.name: [s.code, was[s.name][1] + 1 if was.get(s.name, [None])[0] == s.code else 1] for s in v.scenes}
+    now = {s.name: [s.code, was[s.name][1] + 1 if was.get(s.name, [None])[0] == s.code else 2 if s.name in clean and s.name in was else 1] for s in v.scenes}
     now = dict(now if whole else {**was, **now}, **{"voice?": [len(need), 0]})
-    with open(_note(v, ".codes.new"), "w") as f:
+    with open(_note(v, ".codes.new"), "w", encoding="utf-8") as f:
         json.dump(now, f)
     os.replace(_note(v, ".codes.new"), _note(v, ".codes"))
-    if need and not voice.ready():
-        return _say(voice.SETUP)
+    who = voice.voices.get()
+    if need and who.problem():
+        return _say(who.problem())
+    if need and who.paid:
+        lines = {}
+        for b in need:
+            lines.setdefault(b.speed, []).append(b.text)
+        _say(f"voice: {len({b.text for b in need})} new lines aren't recorded, and their timing is estimated (within ~5%). When the words are final: "
+             f"ltk voice {os.path.basename(v.path)} ({_bill(lines.items(), who)})")
+        need = []
     ahead = os.environ.get("LTK_AHEAD") != "0" and _settled(v, now)
     if (need or ahead) and not _alive(_note(v, ".working")):
-        with open(_note(v, ".working"), "w") as f:
+        with open(_note(v, ".working"), "w", encoding="utf-8") as f:
             f.write(str(_python(f"main(['work', {v.path!r}])", v).pid))
     if need:
-        _say(f"voice: recording {len({b.text for b in need})} new lines in the background, about {sum(b.clip.dur for b in need) * voice.COST:.0f} s; "
-             "timing is estimated (within ~5%) until then")
+        _say(f"voice: recording {len({b.text for b in need})} new lines in the background, about {sum(b.clip.dur for b in need) * who.cost:.0f} s"
+             f"{'' if who.kind != 'phonon' or voice.ready() else ' after a download'}; "
+             "timing is estimated (within ~5%) until then (check --voice waits for it)")
 
 
 def _python(code, v):
     import subprocess
-    code = f"import sys; sys.path.insert(0, {os.path.dirname(os.path.dirname(os.path.abspath(__file__)))!r}); from ltk.cli import main; " + code
+    # without the folder it starts in: a numbers.py or random.py beside the video would stand in for Python's own
+    code = f"import sys; sys.path[:] = [x for x in sys.path if x]; sys.path.insert(0, {os.path.dirname(os.path.dirname(os.path.abspath(__file__)))!r}); from ltk.cli import main; " + code
     return subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            start_new_session=True, cwd=os.path.dirname(v.path))
+                            cwd=os.path.dirname(v.path), **detached())
 
 
 class _Stale(Exception): pass
@@ -97,19 +188,20 @@ class _Stale(Exception): pass
 
 def work(a):
     """What check starts in the background: record new narration, then render finished scenes ahead, until there's nothing left to do."""
-    if os.nice(0) < 15:
-        os.nice(15 - os.nice(0))
+    lower_priority(15)
+    from . import voice
     from .render import render_into
     from .scene import load
     left = None
     while True:
+        voice.use("")
         v = load(a.file)
         busy, note = _note(v, ".rendering"), _note(v, ".codes")
         if v.errors or not os.path.exists(note):
             return 1
         seen = os.path.getmtime(note)
         need = {b.text for s in v.scenes for b in s.beats if b.clip.draft}
-        if need:
+        if need and not voice.voices.get().paid:
             if need == left or _python(f"main(['voice', {v.path!r}])", v).wait():       # in its own process, so that its memory is free again when it's done
                 return 1
             left = need
@@ -173,67 +265,172 @@ def check(a):
     slow = slow.report(time.time() - t1)
     out = os.path.join(os.path.dirname(v.path), ".ltk", "board")
     os.makedirs(out, exist_ok=True)
-    words, fresh, seen = 0, [], C.Seen(out)
+    words, fresh, seen, noted = 0, [], C.Seen(out), {}
+    if not a.no_board:
+        _say(f"boards are in {out}/")
     for s in v.scenes:
         n = sum(len(b.text.split()) for b in s.beats)
         words += n
         draft = any(b.clip.draft for b in s.beats)
-        _say(f"{s.name}: {s.duration:.1f} s, {len(s.beats)} lines, {n} words{' (voice estimated)' if draft else ''}")
+        board = ""
         try:
-            for t, m in C.lint_scene(s):
-                _say(f"  {s.name}@{t:.1f}  {m}")
+            noted[s.name] = C.lint_scene(s)
             if not a.no_board:
-                p = os.path.join(out, s.name + ".jpg")
-                old = seen.last(s.name)
-                shot = C.storyboard(s, p, a.tiles)
-                new = C.new_pictures(old, shot)
+                old = seen.last(s.name, s.code)
+                shot = C.storyboard(s, os.path.join(out, s.name + ".jpg"), a.tiles)
+                seen.drawn(s.name, s.code)
+                new = [] if old == "same" else C.new_pictures(old, shot)
                 fresh += [new] if old else []
-                _say(f"  board: {p}" + ("" if not old else "  (nothing new)" if not new else f"  ({len(new)} of {len(shot)} new)"))
+                board = f", {s.name}.jpg" + ("" if not old else "  (nothing new)" if not new else f"  ({len(new)} of {len(shot)} new)")
         except Exception as e:  # a live() or tracker function that fails while drawing
             v.errors.append(_drawing(s.name, v.path, e))
+        _say(f"{s.name}: {s.duration:.1f} s, {len(s.beats)} lines, {n} words{' (voice estimated)' if draft else ''}{board}")
+        for t, m in noted.get(s.name, ()):
+            _say(f"  {s.name}@{t:.1f}  {m}")
     bad = _errors(v)
     if not bad and not a.scene and not a.no_board:      # boards of scenes that are gone or renamed would only mislead
         mine, names = os.path.join(out, f".{v.name}.txt"), [s.name for s in v.scenes]
         if os.path.exists(mine):
-            for n in set(open(mine).read().split()) - set(names):
+            with open(mine, encoding="utf-8") as f:
+                old_names = f.read().split()
+            for n in set(old_names) - set(names):
                 if os.path.exists(os.path.join(out, n + ".jpg")):
                     os.remove(os.path.join(out, n + ".jpg"))
-        with open(mine, "w") as f:
+        with open(mine, "w", encoding="utf-8") as f:
             f.write("\n".join(names))
+    for x in os.listdir(out):
+        if re.fullmatch(r"new\d*\.jpg", x):
+            os.remove(os.path.join(out, x))
     if any(fresh):
-        new = [x for xs in fresh for x in xs]
-        if len(new) <= 15:
-            p = os.path.join(out, "new.jpg")
-            C.sheet(new, p, cols=2 if len(new) <= 4 else 3)
-            _say(f"new since you last looked, all in one: {p}  ({len(new)} pictures)")
-        else:
-            _say(f"new since you last looked: {len(new)} pictures, too many for one sheet. Open the boards marked new")
+        new, ps = [x for xs in fresh for x in xs], []
+        for i in range(0, len(new), 15):
+            ps.append(os.path.join(out, f"new{i // 15 + 1 if i else ''}.jpg"))
+            C.sheet(new[i:i + 15], ps[-1], cols=2 if len(new[i:i + 15]) <= 4 else 3)
+        _say(f"new since you last looked, all in {'one' if len(ps) == 1 else len(ps)}: {' '.join(ps)}  ({len(new)} pictures). Read {'it' if len(ps) == 1 else 'them'} instead of the boards")
     said = None if a.scene else C.lint_words(" ".join(b.text for s in v.scenes for b in s.beats))
     if words >= 250 and not a.scene:
         _say(f"narration: {said or 'reads like talk (sentence length, clipped lines, tics)'}")
     run = [] if a.scene else C.graph_run(v.scenes)
     if len(run) > 2:
         _say(f"pictures: {len(run)} scenes in a row are graphs or bars ({', '.join(run)}). In one of them, draw what the numbers are about (the crowd, the coin, the nerve) and let the graph follow it")
+    share, by, still = (0, [], []) if bad else C.rests(v.scenes)
+    named = lambda xs: ", ".join(f"{n}@{x:.0f} for {k:.0f} s" + (f" ({w!r})" if w else " (silent)") for k, n, x, w in xs)
+    if share > 0.33 and v.duration > 60:
+        _say(f"the picture stands still {share:.0%} of the time, in good videos 10 to 30%: most in {', '.join(f'{n} ({k:.0%})' for k, n in by[:3])}. Where a line describes something, let it happen on its words: "
+             + named([x for x in still if x[3] and x[0] >= 3][:10]))
+    elif [x for x in still if x[0] > 5]:
+        _say("the picture stands still: " + named([x for x in still if x[0] > 5][:6]) + ". Fine while a thought sinks in; otherwise let something move")
     if slow:
         _say(slow)
     long, most = "", (a.max or 10) * 60
     if v.duration > most + (5 if a.max else 30) and words and not a.scene:
-        long = (f". Over {f'{a.max:g} minutes' if a.max else 'the default 7-10 minutes'} by about {round((v.duration - most) * words / v.duration, -1):.0f} words: "
-                f"{'' if a.max else 'unless asked for more, '}cut the idea the ending needs least, and keep the reasons")
+        cut = math.ceil((v.duration - 0.95 * most) * words / v.duration / 10) * 10      # to a little under it: cutting just enough takes three rounds
+        long = (f". Over {f'{a.max:g} minutes' if a.max else 'the default 7-10 minutes'}: {'' if a.max else 'unless asked for more, '}cut about {cut} words in one go "
+                f"({_mmss(round(0.95 * most)).split(".")[0]} is a good length), the idea the ending needs least, and keep the reasons")
     if any(b.clip.draft for s in v.scenes for b in s.beats):
         long = " (the real voice may differ by 2% or so)" + long
     if bad:
         long = ", WITHOUT the rest of what failed" + long
     _say(f"total {_mmss(v.duration)}, {words} words, checked in {time.time() - t0:.1f} s{long}")
     if not bad and not a.no_voice:
-        _later(v, not a.scene)
+        _later(v, not a.scene, {n for n, x in noted.items() if not x})
     return 1 if bad else 0
+
+
+def _changes(text):
+    """[(old, new, everywhere)] from blocks of  <<<< old ==== new >>>>, each marker on a line of its own."""
+    out, part = [], None
+    for i, ln in enumerate(text.split("\n"), 1):
+        mark = ln.strip()
+        if part is None:
+            if re.fullmatch(r"<{4,}( all)?", mark):
+                part, every = [[]], mark.endswith("all")
+            elif mark:
+                raise ValueError(f"line {i} of the edits is outside a block: {mark[:60]!r}. Each edit is <<<<, the old text, ====, the new text, >>>>, with the markers on lines of their own")
+        elif re.fullmatch(r"={4,}", mark) and len(part) == 1:
+            part.append([])
+        elif re.fullmatch(r">{4,}", mark):
+            if len(part) < 2:
+                raise ValueError(f"the edit that ends in line {i} has no ==== between old and new text")
+            out.append(("\n".join(part[0]), "\n".join(part[1]), every))
+            part = None
+        else:
+            part[-1].append(ln)
+    if part is not None:
+        raise ValueError("the last edit has no >>>>")
+    return out
+
+
+def _find(src, old):
+    """The places where the old text stands: [(from, to)]. "a ~~~ b" is everything from a to the first b after it."""
+    if not old.replace("~~~", "").strip():
+        return []
+    ends = [x.strip("\n") for x in re.split(r"[ \t]*~~~[ \t]*", old, maxsplit=1)]
+    if len(ends) == 1:
+        return [(m.start(), m.end()) for m in re.finditer(re.escape(old), src)]
+    out = []
+    for m in re.finditer(re.escape(ends[0]), src):
+        j = src.find(ends[1], m.end())
+        if j >= 0:
+            out.append((m.start(), j + len(ends[1])))
+    return out
+
+
+def py(a):
+    """Run a Python script, or the code on stdin, with numpy and ltk at hand: for checking numbers."""
+    import runpy
+    if a.file in (None, "-"):
+        sys.argv = ["-"]
+        exec(compile(sys.stdin.read(), "<stdin>", "exec"), {"__name__": "__main__"})
+        return
+    if not os.path.isfile(a.file):
+        _say(f"there is no file {a.file}")
+        return 1
+    sys.argv = [a.file, *a.args]
+    sys.path.append(os.path.dirname(os.path.abspath(a.file)))      # at the end: a numbers.py there mustn't stand in for Python's own
+    runpy.run_path(a.file, run_name="__main__")
+
+
+def edit(a):
+    """Change a video file by blocks of old and new text from stdin, then check it."""
+    import difflib
+    import shutil
+    with open(a.file, encoding="utf-8") as f:
+        src = f.read()
+    try:
+        todo = _changes(sys.stdin.read().replace("\r\n", "\n"))
+    except ValueError as e:
+        sys.exit(f"nothing changed: {e}")
+    note, done, lines, missed = os.path.join(os.path.dirname(os.path.abspath(a.file)), ".ltk"), 0, src.split("\n"), []
+    for k, (old, new, every) in enumerate(todo, 1):
+        at = _find(src, old)
+        if not at or len(at) > 1 and not every:
+            missed.append(k)
+        if not at:
+            first = next((x.strip() for x in old.split("\n") if x.strip()), "")
+            near = difflib.get_close_matches(first, [x.strip() for x in lines], 1, 0.4)
+            _say(f"NOT DONE, edit {k}: this isn't in the file: {first[:90]!r}" + (f". Closest is line {[x.strip() for x in lines].index(near[0]) + 1}: {near[0][:160]}" if near else ""))
+        elif len(at) > 1 and not every:
+            _say(f"NOT DONE, edit {k}: its old text stands in {len(at)} places (lines {', '.join(str(src.count(chr(10), 0, i) + 1) for i, _ in at[:6])}): give more of it, or start the block with <<<< all")
+        else:
+            for i, j in reversed(at):
+                src = src[:i] + new + src[j:]
+            done += 1
+    if done:
+        os.makedirs(note, exist_ok=True)
+        shutil.copyfile(a.file, os.path.join(note, os.path.basename(a.file) + ".before"))
+        with open(a.file, "w", encoding="utf-8") as f:
+            f.write(src)
+    _say(f"{done} of {len(todo)} edits done")
+    r = check(a) if done else 1
+    if missed and done:
+        _say(f"NOT DONE: edit{'s' * (len(missed) > 1)} {', '.join(map(str, missed))} (reasons at the top); the others are in")
+    return int(r or bool(missed))
 
 
 def record(a):
     """Record the narration that has no recording yet, and nothing else."""
-    if hasattr(os, "nice") and os.nice(0) < 15:
-        os.nice(15 - os.nice(0))
+    lower_priority(15)
     v = _load(a, synth=True)
     return 1 if _errors(v) else 0
 
@@ -305,7 +502,7 @@ def render(a):
     v = _load(a, synth=not a.draft)
     if _errors(v):
         return 1
-    with open(_note(v, ".rendering"), "w") as f:      # the background worker sees this and stops
+    with open(_note(v, ".rendering"), "w", encoding="utf-8") as f:      # the background worker sees this and stops
         f.write(str(os.getpid()))
     from .render import render as go, still as shot
     from .voice import shown
@@ -323,17 +520,18 @@ def render(a):
                 chapters=[dict(title=s.title, t=round(s.start, 2)) for s in v.scenes],
                 checkpoints=[dict(id=i, prompt=p, t=round(s.start + t, 2)) for s in v.scenes for t, i, p in s.marks],
                 transcript=[dict(t0=round(s.start + b.t0, 2), t1=round(s.start + b.t1, 2), text=shown(b.text)) for s in v.scenes for b in s.beats])
-    json.dump(meta, open(base + ".json", "w"), indent=1)
-    import av
-    with av.open(out) as c:         # the file itself, not the plan of it
-        off = [s.type for s in c.streams if abs(float(s.duration * s.time_base) - v.duration) > 0.1]
-        if off or len(c.streams) < 2:
-            _say(f"WARNING: {' and '.join(off) or 'sound'} of the file {'differs in length from the script' if off else 'is missing'}")
+    with open(base + ".json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+    facts = _inspect(v, out)
     new = sum(1 for x in r["scenes"] if x[1])
     silent = [b.clip.draft for s in v.scenes for b in s.beats]
     if any(silent):
         _say(f"{sum(silent)} of {len(silent)} lines aren't recorded yet: silent here, with estimated timing")
     _say(f"{out}: {_mmss(v.duration)} at {a.height}p{a.fps}, rendered in {r['seconds']:.1f} s ({new} of {len(v.scenes)} scenes new, {os.path.getsize(out) / 1e6:.1f} MB)")
+    _say(facts)
+    if r["kept"]:
+        k = len(r["kept"])
+        _say(f"{k} scene{'s' * (k > 1)} from an earlier version of LTK still look{'s' * (k == 1)} the same and {'was' if k == 1 else 'were'} kept (--fresh draws everything again)")
     return 0
 
 
@@ -356,7 +554,8 @@ def write_captions(v, path):
                     o = s.start + b.t0
                     out += [f"{f(o + cur[0].start)} --> {f(o + min(end, w.end + 0.6))}", text, ""]
                     cur = []
-    open(path, "w").write("\n".join(out))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out))
 
 
 def script(a):
@@ -407,6 +606,10 @@ def guide(a):
 
 
 def main(argv=None):
+    for f in (sys.stdout, sys.stderr):      # a Windows terminal may still want its old alphabet, and × or π would stop the program
+        if hasattr(f, "reconfigure"):
+            f.reconfigure(encoding="utf-8", errors="replace")
+    from .voices.menu import options
     p = argparse.ArgumentParser(prog="ltk", description="Narrated math videos, written by agents.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -418,11 +621,11 @@ def main(argv=None):
             q.add_argument("-s", "--scene", action="append", help="only scenes whose name contains this (comma-separated, or repeat -s)")
             q.add_argument("--no-voice", action="store_true", help="don't record new narration in the background (only check does)")
         return q
-    q = cmd("check", check)
-    q.add_argument("--voice", action="store_true", help="wait for the recordings instead, for exact timing now")
-    q.add_argument("--no-board", action="store_true")
-    q.add_argument("--max", type=float, help="the most minutes it may last: says how many words to cut")
-    q.add_argument("--tiles", type=int, default=12)
+    for q in (cmd("check", check), cmd("edit", edit)):
+        q.add_argument("--voice", action="store_true", help="wait for the recordings instead, for exact timing now")
+        q.add_argument("--no-board", action="store_true")
+        q.add_argument("--max", type=float, help="the most minutes it may last: says how many words to cut")
+        q.add_argument("--tiles", type=int, default=12, help="the most pictures of a scene on its board")
     q = cmd("still", still)
     q.add_argument("at", nargs="+", help='scene@12.4, scene@"spoken phrase", or seconds into the video')
     q.add_argument("--after", type=float, default=0.8, help="seconds after a spoken phrase (default 0.8)")
@@ -440,9 +643,15 @@ def main(argv=None):
     cmd("work", work)
     q = cmd("watch", watch)
     q.add_argument("--port", type=int, default=8900)
+    q = sub.add_parser("voices", help="see, hear, choose and test the voice that narrates: built in, a service, a server, or your own")
+    options(q)
     q = sub.add_parser("recipe", help="print tested animation patterns to adapt (no name: list them; any word: those that mention it)")
     q.add_argument("name", nargs="*")
     q.set_defaults(fn=recipe)
+    q = sub.add_parser("py", help="run a Python script, or the code on stdin, with numpy and ltk at hand: for checking numbers")
+    q.add_argument("file", nargs="?")
+    q.add_argument("args", nargs=argparse.REMAINDER)
+    q.set_defaults(fn=py)
     q = sub.add_parser("site", help="a study page for the rendered videos in out/: chapters, transcript, checkpoints, quiz")
     q.add_argument("names", nargs="*", help="videos in out/, in order (default: all)")
     q.add_argument("--title", default="")
@@ -461,19 +670,26 @@ def main(argv=None):
     q = sub.add_parser("guide", help="turn guide.md (Markdown with math) into a study guide the video pauses for")
     q.add_argument("src", nargs="?", default="guide.md")
     q.set_defaults(fn=guide)
-    a, more = p.parse_known_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    a, more = p.parse_known_args(["voices"] if argv == ["voice"] else argv)
     if more and (not getattr(a, "scene", None) or more[0][0] == "-"):
         p.error(f"unrecognized arguments: {' '.join(more)}")
     if getattr(a, "scene", None):       # -s one,two  or  -s one -s two  or  -s one two
         a.scene = ",".join(a.scene + more)
-    if hasattr(os, "nice") and os.nice(0) < 10:
-        os.nice(10 - os.nice(0))  # the user's own work comes first
+    lower_priority(10)  # the user's own work comes first
     from .scene import SceneError
     from .voice import NoVoice
     try:
         return a.fn(a) or 0
     except SceneError as e:
         _say(f"FAILED {e}")
+        return 1
+    except Exception if a.cmd == "py" else () as e:
+        import traceback
+        tb = e.__traceback__
+        while tb and tb.tb_frame.f_code.co_filename not in (a.file, "<stdin>"):      # from the user's own code on
+            tb = tb.tb_next
+        traceback.print_exception(type(e), e, tb or e.__traceback__)
         return 1
     except FileNotFoundError as e:
         _say(str(e))

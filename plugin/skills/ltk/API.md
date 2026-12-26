@@ -25,7 +25,7 @@ Mobs belong to one scene. To carry a picture across a cut, build it in a functio
 with `s.add(...)` of the same state, so the cut is invisible.
 
 ## Narration drives time
-- `s.say(text, *steps, hold=0)` speaks `text` (Phonon 13M, on this computer) and pins steps to it. A step is an animation, a list of animations,
+- `s.say(text, *steps, hold=0)` speaks `text` (in the voice that `ltk voices` shows; `voice.use("Hugh")` at the top picks another for this file) and pins steps to it. A step is an animation, a list of animations,
   or a dict `{phrase: animation(s)}`. The phrase must appear in the text, word for word (if it comes twice, the first one after the cue before is meant); `"^"` is the start, `"$"` the end, a number is seconds in.
   `"a -> b"` stretches the animation from phrase a to the end of phrase b (`"^ -> $"`: the whole line; a bare step lasts its own ~1 s). Never compute run times from the narration by hand.
   The next line waits until the words and every animation are done; for motion that runs on under several lines, use `now()` or put them all in one `with` block.
@@ -145,15 +145,14 @@ Palette: `BLUE TEAL GREEN YELLOW GOLD RED MAROON PURPLE PINK ORANGE GREY WHITE`,
 
 ## The loop
 ```bash
-ltk check video.py              # seconds: lints as text + one storyboard image per scene (paths are printed)
-ltk check video.py -s one,two   # only these scenes. New narration is recorded in the background (--no-voice: don't)
+ltk check video.py --max 10     # seconds: lints as text + one board of pictures per scene. -s one,two: only these scenes
+ltk edit video.py --max 10      # all your changes at once from stdin, then the same check (blocks of <<<< old ==== new >>>>, see SKILL.md)
 ltk still video.py 'scene@phrase' 'scene@12.4'     # stills at a spoken phrase or a time, in one image; 'scene@12..15' is a strip of 6.
                                   # shot 0.8 s after the phrase (--after 1.5); -o a.jpg to keep several
+ltk py facts.py                 # any Python with numpy and ltk at hand, from a file or stdin: for checking numbers
 ltk script video.py             # just the words, each line with its start in the scene
 ltk recipe [word or name ..]    # tested patterns: all the names, or what each one that mentions a word does (crowd, wave, matrix), or the source of the ones you name. Look here before inventing choreography
-ltk voice video.py              # records what's new and waits for it; after this, lengths are exact (one recording runs at a time)
-ltk render video.py             # voices what's new, renders out/video.mp4 (1080p60) + captions + chapters; unchanged scenes are reused
-                                  # (a scene that didn't change between two checks is already being rendered in the background, at low priority; it makes way for your own render: never wait for it)
+ltk voice video.py              # only for a paid voice, which `check` never records with; a free one records by itself in the background
+ltk render video.py             # out/video.mp4 (1080p60) + captions + chapters + a sheet of its pictures; unchanged scenes are reused, and clean ones are drawn ahead in the background: never wait for that
 ltk render video.py --draft     # 720p30 now, without waiting for the voice
 ```
-Write the whole file first, then check. Look at each board once and fix. From then on `check` puts every picture you haven't seen yet on one sheet, `new.jpg`: look at that instead of the boards.

@@ -6,11 +6,12 @@ argument-hint: <topic, or a path to notes/paper> [--minutes N] [--out DIR] [--sc
 
 # Make a video with LTK
 
-Request: `$ARGUMENTS`. Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/`. One file, `<slug>.py`, holds the whole video:
+Request: `$ARGUMENTS`. Default length 7-10 minutes, default folder `~/Movies/LTK/<slug>/` (`~/Videos/LTK/<slug>/` on Windows and Linux). One file, `<slug>.py`, holds the whole video:
 narration and picture together. You write it, `ltk check` reads it back to you in a second, `ltk render` makes the mp4.
 
 The time goes into two things: having an idea worth watching, and typing the file once. Everything else is seconds. So think hard about the
-idea, write the file in one go, and let the checker find mistakes instead of rereading your own code.
+idea, write the file in one go, and let the checker find mistakes instead of rereading your own code. A video takes 12 to 16 turns, in this order: read the guide (one turn, all
+files in one command), numbers and recipes, the file with its first check, look at everything, one `ltk edit`, look at what's new, perhaps a second round, render, look at the sheet.
 
 **Explain everything the viewer needs, fully.** The words carry the video as much as the picture does: what each step is for, what it means, an example with numbers, and why it's true. Someone who
 knows only the prerequisites should follow every step without pausing to rebuild one. A longer video is fine if the time goes into explaining, and not if it goes into covering more. When something has to go, drop
@@ -20,7 +21,7 @@ Setup check: `command -v ltk || ~/Code/LTK/install.sh`.
 
 ## 1. Find the idea (this is the video)
 
-Read `craft.md` in this folder. Then settle these, in writing, in at most 20 lines at the top of the video file (as its docstring):
+Read `craft.md` in this folder, and `API.md` with it. Then settle these, in writing, in at most 20 lines at the top of the video file (as its docstring):
 - **Open with**: which opening from craft.md, and what's on screen in the first 20 seconds.
 - **Viewer**: what they already know, in one line. Everything else is explained the first time it's used, and an old fact the argument leans on gets a one-sentence reminder.
 - **Why care**: the real problem behind the topic, as one concrete case, and what goes wrong or stays puzzling without the answer. It's told in the opening or right after it, before any machinery.
@@ -33,10 +34,10 @@ Read `craft.md` in this folder. Then settle these, in writing, in at most 20 lin
 - **The slow step**: the one step that gets a third of the video: what it's for, on small numbers, then said again another way, then why it always works.
 - **Their doubt**: the best objection to the argument, in the viewer's words, and where it's answered: a sentence will often do. It needn't be a scene, and never the same place in every video.
 - **Example**: the smallest case that still has the whole structure, with its real numbers, and why those numbers aren't special.
-- **Chain**: the scenes in one line each, joined by "but" or "so". A "next" means the order is arbitrary: fix it.
+- **Chain**: the scenes in one line each, joined by "but" or "so", each with its number of `say` lines (see section 2 for the total). A "next" means the order is arbitrary: fix it.
 - **Unlike the last two**: run `ltk script` on the user's two newest videos, if there are any, and name how this opening, turn and ending differ.
 
-Check every number and formula with Python before it goes in a script, and every claim in words too: look for the case that breaks "always", "only", "must"
+Check every number and formula with `ltk py facts.py` (or `ltk py <<'E'`: Python with numpy) before it goes in a script, and every claim in words too: look for the case that breaks "always", "only", "must"
 ("evenly spaced points keep pairing up" is false for six). If the user gave a source, read all of it once.
 Recall how the best-known video on this goes, and write down the one thing yours explains that it doesn't. If there isn't one, change the idea.
 
@@ -57,8 +58,8 @@ small builder functions for anything used in two scenes, then the scenes. While 
 - 1-3 sentences per `say`, ~140 words a minute with the pauses. Aim for the middle of the length you were asked for: 7-10 minutes is 1200 words, 5-6 is 770.
   Words are hard to count while writing, `say` lines aren't: **48 lines of about 25 words for 7-10 minutes, 30 for 5-6**, all scenes together. First drafts run a third over, and cutting
   one costs a whole round, so choose few ideas and explain them well. `ltk check --max 10` (the top of the length asked for) says how much is too much: then cut an idea, not the reasons or the examples.
-- A line that describes something changes the picture, pinned to its word (`{"flip": ...}`). A reason, a doubt or an admission can run over a still
-  frame: keep it. A simplification printed on screen is also said aloud.
+- A line that describes something changes the picture, pinned to its word (`{"flip": ...}`): "both get half as thick" is the moment they shrink, not the line after. A reason, a doubt or an admission can
+  run over a still frame: keep it, but the picture shouldn't rest for more than a third of the video. A simplification printed on screen is also said aloud.
 - One picture that evolves beats five slides. Move, stretch, dim and copy what's already there before drawing something new.
 - Every scene has its picture up by the first words, usually the last scene's object, carried over.
 - Symbols come from the picture: `TransformFromCopy(bar, eq["h"][0])`. Dim what the line isn't about.
@@ -67,22 +68,42 @@ small builder functions for anything used in two scenes, then the scenes. While 
 
 ## 3. Check, look, fix
 
-`ltk check <slug>.py` prints each scene's length, problems by timestamp (overlaps, cut-off or tiny text, dead stretches, clichés), and one storyboard image per scene.
-Fix the text findings first. Then Read each board once, as the viewer: does each frame show what its caption says? Is the eye drawn to one place?
-After a fix, `check` collects only the pictures you haven't seen into one sheet, `new.jpg`: Read that, not the boards again.
-Look at moving moments with `ltk still <slug>.py 'scene@phrase' 'scene@12.5'` (several at once make one image). Two or three rounds is normal.
+`ltk check <slug>.py` prints each scene's length, problems by timestamp (overlaps, cut-off or tiny text, dead stretches, clichés), what's said while the picture stands still, and one board per
+scene: its pictures at the end of every line and wherever it looks different in between. They are drawn by the code that draws the video, so what's right there is right in the mp4.
 
-Before polishing the picture, read the words alone (`ltk script <slug>.py`) as someone who knows only the prerequisites. Mark every term used before it's
-explained, every conclusion without its reason, every sentence that would survive with another topic's name in it. Then go down the list of essentials, and for each one point to the lines that say
-what it's for, what it means, an example, and why it's true. Where one is missing, write it: a thin explanation is as much a fault as an overlap, and `check` can't see it. Check that nothing gives the aha away early,
-and that what the viewer needs in order to feel it was planted before it. For a video that matters, have one fresh agent do this read: it takes two
-minutes and finds things you can't see. Tell it what the viewer knows, and ask for every place where it had to fill in a step itself, and for the main idea explained back in its own words.
-What it gets wrong or leaves vague, the script didn't explain.
+**Look at everything, then fix everything.** In one turn, Read all the boards (several Reads at once) and run `ltk script <slug>.py`. Look as the viewer: does each frame show what its
+caption says? Is the eye drawn to one place? Is it large, and does it use the room? Is an answer on screen before the words that reach it, above all after a question? Read the words as someone who knows only the prerequisites: mark every term used before it's explained,
+every conclusion without its reason, every sentence that would survive with another topic's name in it. Then go down the list of essentials, and for each one point to the lines that say what it's for, what it means,
+an example, and why it's true. Where one is missing, write it: a thin explanation is as much a fault as an overlap, and `check` can't see it. Nothing may give the aha away early, and what the viewer needs in order
+to feel it must be planted before it. Then make all the changes, words and pictures, in one go, which also checks:
+
+```bash
+ltk edit <slug>.py --max 10 <<'EDITS'
+<<<<
+"tails takes": bd.red.to(1), "how long": FadeIn(long)}
+====
+"tails takes": bd.red.to(1), "how long": [FadeIn(span), FadeIn(long)]}
+>>>>
+<<<<
+    s.say("Better payoffs ~~~ hold=0.8)
+====
+    s.say("A new line in place of the whole old one.", hold=0.8)
+>>>>
+EDITS
+```
+The old text must stand in the file once (`<<<< all` changes every place). `first words ~~~ last words` stands for a whole passage: don't type out what you're replacing.
+After that, `check` and `edit` put only the pictures you haven't seen on one sheet, `new.jpg`: Read that, not the boards again. Two rounds is normal. `ltk still <slug>.py 'scene@phrase' 'scene@12.5'`
+draws other moments, several in one image: for a motion you're unsure of, not to go through the video once more.
+
+For a video that matters, have one fresh agent read the words alone (`ltk script`): it takes two minutes and finds things you can't see. Tell it what the viewer knows, and ask for every place where it had to fill in a step
+itself, and for the main idea explained back in its own words. What it gets wrong or leaves vague, the script didn't explain.
 
 ## 4. Render
 
-`ltk render <slug>.py` voices the narration (first time only), renders 1080p60 to `out/<slug>.mp4` with captions, chapters and a poster, and reuses
-every scene that didn't change. It runs at low priority in one process, so the user can keep working. Look at 4-6 stills from places you haven't checked.
+When the boards are right, `ltk render <slug>.py`, once, in the foreground: it takes one or two minutes. It voices the narration (first time only; if `check` said that costs money, get the user's yes first), renders 1080p60 to `out/<slug>.mp4` with
+captions, chapters and a poster, and reuses every scene that didn't change; scenes that passed the check are already being drawn in the background. It runs at low priority, so the user can keep working.
+Then it looks at the finished file for you: format, sound, the longest silence, and one sheet with some 40 frames pulled from the finished mp4, from every scene. Read that sheet as the last look. There's nothing left to
+inspect or to pull out with a script of your own: the boards already showed the same frames, larger. After a fix, render again: only that scene is new, on the sheet too.
 `ltk watch <slug>.py` opens a live preview the user can scrub while you edit; offer it when they want to give notes: they can copy a reference like `flipping@12.4`.
 
 Tell the user: the path, the length, the chapters, and plainly what you think is still weak.

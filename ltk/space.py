@@ -355,7 +355,7 @@ class Obj3(Mob):
 
     def __init__(self, space, data, color=WHITE, opacity=1.0, stroke_width=0.0, pivot=None):
         super().__init__()
-        self.space, self._pivot, self._built, self._cutm = space, None if pivot is None else tuple(map(float, pivot)), Memo(), Memo()
+        self.space, self._pivot, self._built, self._cutm = space, pivot if pivot is None or callable(pivot) else tuple(map(float, pivot)), Memo(), Memo()
         c = rgb(color) + (float(opacity),)
         self.s.update(geom=data, fill=c if self.kind == "surf" else None, stroke=None if self.kind == "surf" else c, sw=stroke_width)
         space._own(self)
@@ -392,7 +392,7 @@ class Obj3(Mob):
         if self._pivot is None:
             b = self.built()
             self._pivot = tuple(float(x) for x in (b.lo + b.hi) / 2)
-        return self._pivot
+        return tuple(map(float, _p3(self._pivot))) if callable(self._pivot) else self._pivot
 
     def model(self):
         """3x4 matrix: this object's own move, turn and scale."""
@@ -903,6 +903,9 @@ class Dots3(Obj3):
     kind = "pts"
 
     def __init__(self, space, data, color=YELLOW, radius=0.08, glow=0.0, opacity=1.0, colors=None, sizes=None, cut=None, **kw):
+        if callable(radius):      # its value now is the radius, and the sizes make it follow
+            f, each, radius = _keep(radius), sizes, max(abs(float(_val(radius))), 1e-6)
+            sizes = lambda k=radius: np.asarray(1.0 if each is None else _val(each), float) * (_val(f) / k)
         self.cols, self.sizes = colors, sizes
         super().__init__(space, data, color, opacity, 0.0)
         self.s["rad"], self.s["glw"] = float(radius), float(glow)
@@ -927,7 +930,7 @@ class Dots3(Obj3):
         self.put("rad", float(r))
         return self
 
-    def _pad(self): return self.get("rad")
+    def _pad(self): return self.get("rad") * self.built().most
 
     def p3(self, a):
         b, M = self.built(), self.model()
@@ -940,10 +943,11 @@ class Balls(Dots3):
 
 
 class _Pts:
-    __slots__ = ("v", "lo", "hi")
+    __slots__ = ("v", "lo", "hi", "most")
 
     def __init__(self, P, c, k=1.0):
         ok = np.isfinite(P).all(1)
+        self.most = max(1.0, float(np.max(k, initial=1.0)))      # the largest, against the radius
         self.v = np.column_stack([P[ok], c[ok], np.broadcast_to(k, len(P))[ok]]).astype("f4")
         self.lo, self.hi = (P[ok].min(0), P[ok].max(0)) if ok.any() else (np.zeros(3), np.zeros(3))
 
@@ -1257,7 +1261,7 @@ class Space(Mob):
                  clip=False, fog=0.0):
         super().__init__()
         self.size, self.clip = (float(width), float(height)), clip
-        self.objs, self._img, self._auto, self.steers, self._steer = [], None, set(), [], Memo()
+        self.objs, self._img, self._auto, self.steers, self._steer = [], {}, set(), [], Memo()
         self.s.update(theta=float(theta), phi=float(phi), zoom=float(zoom), center=tuple(map(float, _p3(center))), persp=float(persp), roll=float(roll), fog=float(fog))
 
     def drawable(self): return True
@@ -1434,7 +1438,8 @@ class Space(Mob):
     def plane(self, x_range=(-3, 3), y_range=(-3, 3), z=0.0, color="#29ABCA", opacity=0.25, mesh=None, **kw):
         """A flat translucent sheet with a unit grid."""
         mesh = mesh if mesh is not None else (round(x_range[1] - x_range[0]), round(y_range[1] - y_range[0]))      # opacity=0: only the grid
-        return self.graph(lambda x, y: 0 * x + z, x_range, y_range, n=(24, 24), color=color, opacity=opacity, mesh=mesh, shade=0.0,
+        z = _keep(z)
+        return self.graph(lambda x, y: 0 * x + _val(z), x_range, y_range, n=(24, 24), color=color, opacity=opacity, mesh=mesh, shade=0.0,
                           **{"mesh_color": color, "mesh_opacity": 0.8, **kw})
 
     def floor(self, r=8.0, z=0.0, color=GREY_C, step=1.0, opacity=0.0, mesh_opacity=0.45, **kw):
@@ -1444,33 +1449,44 @@ class Space(Mob):
                           **{"fade": r, **kw})
 
     def sphere(self, r=1.0, center=(0, 0, 0), color=BLUE, mesh=(24, 12), opacity=1.0, n=(72, 48), **kw):
-        c = _p3(center)
-        return self.surface(lambda u, v: (c[0] + r * np.cos(u) * np.sin(v), c[1] + r * np.sin(u) * np.sin(v), c[2] - r * np.cos(v)),
-                            (0, TAU), (0, np.pi), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
+        """Sizes and center may be functions of trackers, here and in torus, cylinder and cone."""
+        c, r = _spot(center), _keep(r)
+
+        def f(u, v):
+            (x, y, z), k = _p3(c), _val(r)
+            return x + k * np.cos(u) * np.sin(v), y + k * np.sin(u) * np.sin(v), z - k * np.cos(v)
+        return self.surface(f, (0, TAU), (0, np.pi), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
 
     def torus(self, R=2.0, r=0.7, center=(0, 0, 0), color=BLUE, mesh=(36, 16), opacity=1.0, n=(108, 48), **kw):
-        c = _p3(center)
-        return self.surface(lambda u, v: (c[0] + (R + r * np.cos(v)) * np.cos(u), c[1] + (R + r * np.cos(v)) * np.sin(u), c[2] + r * np.sin(v)),
-                            (0, TAU), (0, TAU), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
+        c, R, r = _spot(center), _keep(R), _keep(r)
+
+        def f(u, v):
+            (x, y, z), K, k = _p3(c), _val(R), _val(r)
+            return x + (K + k * np.cos(v)) * np.cos(u), y + (K + k * np.cos(v)) * np.sin(u), z + k * np.sin(v)
+        return self.surface(f, (0, TAU), (0, TAU), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
 
     def cylinder(self, r=1.0, height=2.0, center=(0, 0, 0), color=BLUE, mesh=(24, 4), opacity=1.0, r2=None, n=(72, 12), **kw):
         """The side of a cylinder along z; r2 = radius at the top (r2=0 is a cone)."""
-        c, r2 = _p3(center), r if r2 is None else r2
-        return self.surface(lambda u, v: (c[0] + (r + (r2 - r) * v) * np.cos(u), c[1] + (r + (r2 - r) * v) * np.sin(u), c[2] + (v - 0.5) * height),
-                            (0, TAU), (0, 1), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
+        c, r, h = _spot(center), _keep(r), _keep(height)
+        r2 = r if r2 is None else _keep(r2)
+
+        def f(u, v):
+            (x, y, z), k, k2 = _p3(c), _val(r), _val(r2)
+            return x + (k + (k2 - k) * v) * np.cos(u), y + (k + (k2 - k) * v) * np.sin(u), z + (v - 0.5) * _val(h)
+        return self.surface(f, (0, TAU), (0, 1), n=n, color=color, mesh=mesh, opacity=opacity, pivot=c, **kw)
 
     def cone(self, r=1.0, height=2.0, **kw): return self.cylinder(r, height, r2=0.0, **kw)
 
     def revolve(self, f, x_range=(0, 1), axis="x", angle=TAU, color=BLUE, mesh=(24, 8), opacity=1.0, caps=True, n=(96, 64), **kw):
         """A solid of revolution. axis="x" or "y": the graph y = f(x) in the plane z = 0 turned about that axis; axis="z": radius f(z)
         at height z. ShowCreation sweeps it out; `angle` may be a tracker. caps close the ends."""
-        f, angle, (a, b) = freeze(f), _keep(angle), x_range
+        f, angle, (a, b) = freeze(f), _keep(angle), map(_keep, x_range)
         caps = caps and axis != "y"
 
         def grid(nu, nv):
             w = np.linspace(0, float(_val(angle)), nu)
             w = np.concatenate([[2 * w[0] - w[1]], w, [2 * w[-1] - w[-2]]])
-            x = np.linspace(a, b, nv - 4 if caps else nv + 2)
+            x = np.linspace(float(_val(a)), float(_val(b)), nv - 4 if caps else nv + 2)
             y = np.asarray(_call(f, (x,), "a profile"), float) * np.ones_like(x)
             if caps:       # the end discs: center, rim, and the rim again so the edge stays sharp
                 x, y = np.concatenate([[x[0]] * 3, x, [x[-1]] * 3]), np.concatenate([[-y[0], 0, y[0]], y, [y[-1], 0, -y[-1]]])
@@ -1485,9 +1501,9 @@ class Space(Mob):
 
     def tube(self, path, t_range=(0, 1), r=0.08, color=YELLOW, n=(400, 14), mesh=False, opacity=1.0, **kw):
         """A lit tube along a curve: f(t) -> x, y, z, an (n, 3) array or a curve from this space. Knots, helices, wires. r may be a
-        function of t. ShowCreation draws it from one end."""
+        function of t, or of trackers. ShowCreation draws it from one end."""
         f = path if isinstance(path, (Obj3, np.ndarray)) else freeze(path)
-        rr = freeze(r) if callable(r) else r
+        rr, along = _keep(r), callable(r) and not isinstance(r, ValueTracker) and bool(inspect.signature(r).parameters)
 
         def grid(nu, nv):
             ts = np.linspace(*[float(_val(x)) for x in t_range], nu - 2)
@@ -1500,7 +1516,7 @@ class Space(Mob):
                 P = np.array(_call(f, (ts,), "a tube"), float)
             shut = np.linalg.norm(P[0] - P[-1]) < 1e-3 * max(np.ptp(P, axis=0).max(), 1e-9)
             _, N, B = solids.frames(P, shut)
-            k = np.asarray(rr(ts) if callable(rr) else _val(rr), float) * np.ones(len(P))
+            k = np.asarray(rr(ts) if along else _val(rr), float) * np.ones(len(P))
             i = np.concatenate([[1, 0], np.arange(len(P)), [-1, -2]]) if shut else np.concatenate([[0, 0], np.arange(len(P)), [-1, -1]])
             k = k[i]
             if not shut:       # closed ends
@@ -1671,7 +1687,7 @@ class Space(Mob):
     def columns(self, f, x_range=(-3, 3), y_range=(-3, 3), n=(12, 12), floor=0.0, color=BLUE, gap=0.0, **kw):
         """Riemann columns under z = f(x, y), touching the surface at their middles: a double integral, a 3D histogram. n may be a
         function of a tracker; color=[low, ..., high] by height."""
-        f, n = freeze(f), _keep(n)
+        f, n, floor, gap = freeze(f), _keep(n), _keep(floor), _keep(gap)
         cols = color if isinstance(color, (list, tuple)) and not isinstance(color[0], (int, float)) else None
 
         def rows():
@@ -1680,15 +1696,19 @@ class Space(Mob):
             dx, dy = (x_range[1] - x_range[0]) / nx, (y_range[1] - y_range[0]) / ny
             X, Y = np.meshgrid(x_range[0] + dx * (np.arange(nx) + 0.5), y_range[0] + dy * (np.arange(ny) + 0.5), indexing="ij")
             z = (np.asarray(_call(f, (X, Y), "columns"), float) * np.ones_like(X)).ravel()
-            h, o = z - floor, np.ones(z.size)
+            z0, w = _val(floor), 1 - _val(gap)
+            h, o = z - z0, np.ones(z.size)
             c = np.broadcast_to(rgb(color), (z.size, 3)) if cols is None else _shades(z, cols)
-            return np.column_stack([X.ravel(), Y.ravel(), floor + h / 2, o * dx * (1 - gap), o * dy * (1 - gap), h, c])
+            return np.column_stack([X.ravel(), Y.ravel(), z0 + h / 2, o * dx * w, o * dy * w, h, c])
         s = Cubes(self, Data.of(rows), color=cols[-1] if cols else color, mesh=1, **{"mesh_opacity": 0.5, "opacity": 1.0, **kw})
         s.s["cmix"] = float(cols is not None)
         return s
 
     def solid(self, name, r=1.0, color=BLUE, opacity=0.85, **kw):
         """A regular solid: "tetrahedron", "cube", "octahedron", "dodecahedron", "icosahedron"."""
+        if callable(r):
+            r, V = _keep(r), platonic(name)
+            return self.polyhedron(lambda: V * _val(r), hull(V), color=color, opacity=opacity, **kw)
         V = platonic(name, r)
         return self.polyhedron(V, hull(V), color=color, opacity=opacity, **kw)
 
@@ -1762,18 +1782,18 @@ class Space(Mob):
     def panel(self, *mobs, at=(0, 0, 0), normal=OUT, scale=1.0, up=None, backing=0.0, res=150):
         """Stand ordinary 2D mobs (a plane, a graph, a formula) up as a sheet in space: their (0, 0) goes to `at`, facing `normal`. 3D
         things can pass in front, and each 2D one can still be animated by itself. backing: how dark the sheet behind them is."""
-        sheet = []
-        n = unit(_p3(normal))
-        r, u = solids.plane_axes(n)
-        if up is not None:
-            u = unit(_p3(up) - (_p3(up) @ n) * n)
-            r = np.cross(u, n)
-        o = _p3(at)
+        sheet, o, normal, scale = [], _spot(at), _spot(normal), _keep(scale)
+        up = up if up is None else _spot(up)
 
         def grid(nu, nv):
+            n = unit(_p3(normal))
+            r, u = solids.plane_axes(n)
+            if up is not None:
+                u = unit(_p3(up) - (_p3(up) @ n) * n)
+                r = np.cross(u, n)
             x0, y0, x1, y1 = sheet[0].extent() if sheet else (-1, -1, 1, 1)
             i, j = np.meshgrid(np.arange(-1, nu + 1) / (nu - 1), np.arange(-1, nv + 1) / (nv - 1), indexing="ij")
-            return o + scale * ((x0 + (x1 - x0) * i)[..., None] * r + (y0 + (y1 - y0) * j)[..., None] * u)
+            return _p3(o) + _val(scale) * ((x0 + (x1 - x0) * i)[..., None] * r + (y0 + (y1 - y0) * j)[..., None] * u)
         q = Surface(self, Data.of(grid, 8, 8), color=BLACK, opacity=backing, mesh=False, shade=0.0, pivot=o)
         self.objs.remove(q)
         q.skin = Sheet(self, _flat(mobs), q, None, res)
@@ -1894,6 +1914,8 @@ class Space(Mob):
             skin = getattr(o, "skin", None)
             if isinstance(skin, Pixels):
                 u = min(u, skin.until(t))
+            if isinstance(o, Sheet) and o.surf._built.deps is not None:      # a panel's own sheet isn't among the objects
+                u = min(u, o.surf.until(t))
             for m in o.family():
                 u = min(u, m.until(t))
                 if m.upd or isinstance(m, Live):
@@ -2082,8 +2104,8 @@ class Space(Mob):
                 c = g("stroke")
                 q[5] = (*c[:3], c[3] * alpha)
                 q[6, :2] = g("rad"), g("glw")
-                pads[i] = 1.6 * g("rad") * k * zoom / max(1e-3, 1 - d * float(cam[2, :3] @ (q[:3, :3] @ b.lo + q[:3, 3]) + cam[2, 3]))
-                lift = max(lift, 0.05 + 3 * g("rad"))
+                pads[i] = 1.6 * g("rad") * b.most * k * zoom / max(1e-3, 1 - d * float(cam[2, :3] @ (q[:3, :3] @ b.lo + q[:3, 3]) + cam[2, 3]))
+                lift = max(lift, 0.05 + 3 * g("rad") * b.most)
                 (balls if o.kind == "balls" else pts).append((i, b))
                 if o.kind == "balls":
                     pads[i] *= max(1.0, float(np.max(b.v[:, 6], initial=1.0)))
@@ -2123,16 +2145,17 @@ class Space(Mob):
             return None
         fog = self.get("fog")
         key = (T, px, d, x0, y0, x1, y1, cam.tobytes(), P.tobytes(), tuple(map(id, geoms)), fog, tuple(k for k, _ in pics))
-        if self._img is not None and self._img[0] == key and not under:
-            return self._img[1]
         gpu = _gpu()
+        n = gpu.showing(self)
+        if n in self._img and self._img[n][0] == key and not under:
+            return self._img[n][1]
         try:
-            img = gpu.draw(self, (x0, y0, x1 - x0, y1 - y0), (W, H), T, k, px, cam, d, zmax * 1.02 + lift, P, surf, lines, pts, cross, under and (under, box), canvas,
+            img = gpu.draw((self, n), (x0, y0, x1 - x0, y1 - y0), (W, H), T, k, px, cam, d, zmax * 1.02 + lift, P, surf, lines, pts, cross, under and (under, box), canvas,
                            balls, pics, fog)
         finally:
             gpu.gr.resetContext()
-        self._img = key, (img, x0, y0, x1 - x0, y1 - y0), geoms, pics     # geoms: keeps the ids in the key alive
-        return self._img[1]
+        self._img[n] = key, (img, x0, y0, x1 - x0, y1 - y0), geoms, pics     # geoms: keeps the ids in the key alive
+        return self._img[n][1]
 
 
 def _covers(items, cam, d):
@@ -2202,6 +2225,11 @@ class Live3(Live):
 def _keep(p):
     """Freeze a function's captured variables, so arrows made in a loop keep their own."""
     return freeze(p) if callable(p) and not isinstance(p, Mob) else p
+
+
+def _spot(p):
+    """A place: a function or a tracker stays one, and is read for every picture; anything else is read now."""
+    return _keep(p) if callable(p) and not isinstance(p, Mob) else _p3(p)
 
 
 def _surf_data(f, ur, vr, n, graph):
@@ -2334,9 +2362,9 @@ void main() { if (vk < 0.0) discard; vec4 c = T(id, 5), g = T(id, 7); float a = 
   color = vec4(vc * a, a); }
 """
 _PT_V = _COMMON + """
-in vec3 pos, col; in float ido; uniform float pxu;
+in vec3 pos, col; in float size; in float ido; uniform float pxu;
 flat out int id; out vec2 q; out vec3 vc; flat out float r;
-void main() { id = int(ido + .5); vec2 g = T(id, 6).xy; vec3 v = viewp(pos, id); float w = 1.0 - v.z * invd;
+void main() { id = int(ido + .5); vec2 g = T(id, 6).xy; g.x *= size; vec3 v = viewp(pos, id); float w = 1.0 - v.z * invd;
   vec4 k = T(id, 9); gl_Position = vec4(2, 2, 2, 1); if (w < 0.05 || dot(k.xyz, world(pos, id)) > k.w) return;
   r = g.x * pxu / w * length(T(id, 3).xz); float R = max(r, 0.5) + 1.0; vec4 c = clip(v, id, 0.02 + (g.y > 0.0 ? g.x : min(3.0 * g.x, g.x + 0.25)));
   q = vec2(gl_VertexID % 2 == 0 ? -R : R, gl_VertexID < 2 ? -R : R); vc = mix(T(id, 5).rgb, col, T(id, 4).z) * haze(v.z);
@@ -2407,6 +2435,7 @@ class _GPU:
         self.blank = ctx.texture((1, 1), 4, bytes(4))
         self.empty_plane = ctx.vertex_array(self.plane, [])
         self.outs, self.geo, self.extra = {}, {}, {}
+        self.frame, self.shown, self.before = None, {}, {}      # how often this frame and the one before it show each Space
         self.tables, self.turn = [None] * 3, 0
         self.size, self.ms = (0, 0), None
         self.asked = {}  # glass: per Space and band, a query for each layer, and how many were used last time
@@ -2476,8 +2505,19 @@ class _GPU:
         if len(self.asked) > 48:
             self.asked.pop(next(iter(self.asked)))
 
+    def showing(self, space):
+        """How many times this frame has shown the Space already: 0, or more under a Magnifier. skia reads the finished pictures only when the
+        whole frame is flushed, so each showing has its own, and until then none of them may be drawn over or released."""
+        from .render import Painter
+        if self.frame != Painter.frame:
+            self.frame, self.shown, self.before = Painter.frame, {}, self.shown
+        n = self.shown.get(space, 0)
+        self.shown[space] = n + 1
+        return n
+
     def out(self, owner, w, h):
-        """The finished picture's texture, one per Space so two of them can be on screen."""
+        """The finished picture's texture for one showing of a Space (owner: the Space and which showing). Keeps all that are on screen, and
+        three at least."""
         w, h = (w + 63) // 64 * 64, (h + 63) // 64 * 64
         o = self.outs.pop(owner, None)
         if o is None or o[0] < w or o[1] < h:
@@ -2487,11 +2527,10 @@ class _GPU:
             t = self.ctx.texture((w, h), 4)
             o = (w, h, t, self.ctx.framebuffer([t]))
         self.outs[owner] = o
-        if len(self.outs) > 3:
-            old = next(iter(self.outs))
+        for old in [x for x in self.outs if x[1] >= max(self.shown.get(x[0], 0), self.before.get(x[0], 0))][:max(0, len(self.outs) - 3)]:
             for x in self.outs.pop(old)[:1:-1]:
                 x.release()
-            old._img = None
+            old[0]._img.pop(old[1], None)
         return o
 
     def table(self, P):
@@ -2557,7 +2596,7 @@ class _GPU:
         else:
             ball = kind == "balls"
             r = (*self.room(kind, v, 0, lambda vb, _: [c.vertex_array(
-                self.ball if ball else self.pt, [(vb, "3f 3f 1f 1f /i" if ball else "3f 3f 4x 1f /i", "pos", "col", *(["size"] if ball else []), "ido")])]), len(v), v)
+                self.ball if ball else self.pt, [(vb, "3f 3f 1f 1f /i", "pos", "col", "size", "ido")])]), len(v), v)
         self.geo[key] = (r, [b for _, b, *_ in parts], self.gl)       # the list keeps the ids in the key alive
         return r
 
@@ -2631,7 +2670,7 @@ class _GPU:
 
         def glassy(side=0.0):
             if cross:
-                self.peel(ms, vp, lambda: tris(qs.size, clear.size, side), (id(owner), top, side))
+                self.peel(ms, vp, lambda: tris(qs.size, clear.size, side), (id(owner[0]), owner[1], top, side))
             else:
                 tris(qs.size, clear.size, side)
 

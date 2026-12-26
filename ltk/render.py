@@ -1,6 +1,7 @@
 """Drawing and encoding. One process, one GPU context: Skia draws, a shader converts to NV12, the pixels come back
 asynchronously, and the hardware H.264 encoder does the rest. Frames that don't change aren't redrawn."""
 import bisect
+import contextlib
 import gc
 import hashlib
 import math
@@ -18,14 +19,32 @@ from .mob import CLOCK, FRAME_HEIGHT, FRAME_WIDTH, INF, Live, Mob
 _gl = None
 
 
+NO_GL = "LTK draws with OpenGL 3.3 and found none here. " + (
+    "Install your graphics driver, or Mesa, which also draws without a graphics card: apt install libegl1 libgl1 libgl1-mesa-dri libfontconfig1"
+    if sys.platform.startswith("linux") else "Install or update your graphics driver.")
+
+
+def _context(moderngl):
+    """An OpenGL context without a window. Linux: EGL first, which needs no display and falls back to Mesa's software drawing."""
+    err = None
+    for how in ({"backend": "egl"}, {}) if sys.platform.startswith("linux") else ({},):
+        try:
+            return moderngl.create_standalone_context(require=330, **how)
+        except Exception as e:  # noqa: BLE001 - every platform has its own kinds
+            err = e
+    raise RuntimeError(f"{NO_GL} ({err})") from err
+
+
 class _GL:
     """The process's GL context (used from one thread)."""
 
     def __init__(self):
         import moderngl
         import skia
-        self.ctx = moderngl.create_standalone_context()
+        self.ctx = _context(moderngl)
         self.gr = skia.GrDirectContext.MakeGL()
+        if self.gr is None:
+            raise RuntimeError(NO_GL)
         self.gr.setResourceCacheLimit(96 << 20)
         self.targets = {}
 
@@ -67,6 +86,8 @@ def _color4(c, a):
 
 
 class Painter:
+    frame = 0      # frames drawn so far, by all of them: every one is flushed before the next begins
+
     def __init__(self, W, H):
         import skia
         self.sk, self.W, self.H = skia, W, H
@@ -151,6 +172,7 @@ class Painter:
                 self.quiet = (t, end, view.zoom, self.over, busy)
             if not dirty:
                 return False
+            Painter.frame += 1
             canvas.resetMatrix()
             canvas.clear(0xFF000000)
             sk = self.sk
@@ -518,10 +540,10 @@ def _painter(W, H):
     return _painters[(W, H)]
 
 
-def frame(scene, t, width=960):
+def frame(scene, t, width=960, height=None):
     """One frame as an (h, w, 3) uint8 array."""
     import skia
-    W, H = width, round(width * 9 / 16)
+    W, H = width, height or round(width * 9 / 16)
     G, p = gl(), _painter(W, H)
     _, surf = G.target(W, H)
     G.gr.resetContext()
@@ -617,6 +639,9 @@ class _Encoder(threading.Thread):
         c.colorspace = c.color_primaries = c.color_trc = 1  # bt709
         c.color_range = 1
         self.repeats = None
+        if name == "libx264":       # Windows and Linux. By quality, not by size, and no more than half the processor
+            c.bit_rate, c.max_b_frames, c.thread_count = 0, 0, max(1, (os.cpu_count() or 2) // 2)
+            c.options = {"preset": "veryfast", "crf": f"{18 - 6 * math.log2(max(quality, .1)):.1f}", "tune": "animation"}
         if name == "h264_videotoolbox":
             c.max_b_frames = 0
             c.options = {"profile": "high", "allow_sw": "1", "realtime": "0", "coder": "cavlc", "max_ref_frames": "1"}
@@ -706,7 +731,7 @@ def _engine():
     d = os.path.dirname(os.path.abspath(__file__))
     h = hashlib.sha1()
     for n in sorted(os.listdir(d)):  # everything that can change a picture
-        if n.endswith(".py") and n[:-3] not in ("site", "preview", "cli", "check", "voice", "align", "recipes", "__main__"):
+        if n.endswith(".py") and n[:-3] not in ("site", "preview", "cli", "check", "voice", "align", "recipes", "system", "__main__"):
             h.update(open(os.path.join(d, n), "rb").read())
     return h.hexdigest()[:8]
 
@@ -845,17 +870,94 @@ def join(parts, audio, path, fps, rate=24000):
 
 def scene_file(video, sc, d, fps, height, quality):
     """Where a rendered scene is kept (d is out/.ltk), and the start and end that all its versions share."""
-    n = max(1, round((sc.start + sc.duration) * fps) - round(sc.start * fps))
     head, tail = f"{video.name}.{sc.name}-", f"-{height}p{fps}-{quality}.mp4"
-    return os.path.join(d, f"{head}{sc.key}-{_engine()}-{n}{tail}"), head, tail
+    return os.path.join(d, f"{head}{sc.key}-{_engine()}-{sc_frames(sc, fps)}{tail}"), head, tail
 
 
-def render_into(video, sc, d, fps, height, quality, progress=None):
-    """Render one scene to its place in the cache, instead of its older versions."""
+LIMIT = 12      # how far the mean of 8 x 8 pixels may be off, of 255. Compression alone stays under 9, except in dense moving crowds
+
+
+def _moments(sc, fps, keys):
+    """The frames to look at: the file's keyframes (`keys`), and enough others to see everything the scene shows, and every value it rests at
+    for a quarter of a second, at least once in the middle of its time."""
+    N, spans = sc_frames(sc, fps), []
+    mobs = {id(m): m for x in sc.all for m in (x, *(y for o in getattr(x, "objs", ()) for y in o.family()))}
+    for m in mobs.values():
+        spans += [(a, b) for a, b, _ in m.ons]
+        for tr in (m.tr or {}).values():
+            ends = [0.0] + [max(x.t0, x.t1) for x in tr.segs]
+            spans += [(a, b) for a, b in zip(ends, tr.t0s + [sc.duration]) if b - a >= 0.25]
+    at, more = sorted(keys), set()
+    mid = lambda a, b: (math.ceil((a + (b - a) / 4) * fps), math.floor((b - (b - a) / 4) * fps))      # a fade in or out isn't the thing itself
+    for hi, lo in sorted((hi, lo) for lo, hi in {mid(max(a, 0.0), min(b, sc.duration)) for a, b in spans if a < sc.duration and b > max(a, 0.0)}):
+        lo, hi = min(lo, hi, N - 1), min(max(hi, 0), N - 1)
+        i = bisect.bisect_left(at, lo)
+        if i == len(at) or at[i] > hi:
+            at.insert(i, hi)
+            more.add(hi)
+    return at, more
+
+
+def looks_same(sc, path, fps, height):
+    """Would this LTK draw what is in the file? Compares a frame every 2 s, and one of everything that comes and goes in between, with the same
+    moments drawn now."""
+    import av
+    W, H = round(height * 16 / 9) // 2 * 2, height
+    h, w = H // 8, W // 8
+    yuv = np.array([[.1826, .6142, .0620], [-.1006, -.3386, .4392], [.4392, -.3989, -.0403]], np.float32).T      # as in _FS
+
+    def same(f, n):
+        p = f.to_ndarray(format="yuv420p")
+        u = p[H:].reshape(2, H // 2, W // 2)
+        old = [x[:h * k, :w * k].reshape(h, k, w, k).mean((1, 3)) for x, k in ((p[:H], 8), (u[0], 4), (u[1], 4))]
+        new = frame(sc, n / fps, W, H)[:h * 8, :w * 8].reshape(h, 8, w, 8, 3).mean((1, 3), dtype=np.float32) @ yuv + (16, 128, 128)
+        return np.abs(np.stack(old, -1) - new).max() <= LIMIT
+    try:
+        with av.open(path) as c:
+            st = c.streams.video[0]
+            if (st.codec_context.width, st.codec_context.height) != (W, H) or st.frames != sc_frames(sc, fps):
+                return False
+            number = lambda x: round(x.pts * st.time_base * fps)
+            keys = {number(p) for p in c.demux(st) if p.pts is not None and p.is_keyframe}
+            at, more = _moments(sc, fps, keys)
+            c.seek(0)
+            st.codec_context.skip_frame = "NONKEY"      # quick, and most changes show here
+            if not keys or not all(same(f, number(f)) for f in c.decode(st)):
+                return False
+        if more:
+            with av.open(path) as c:
+                st = c.streams.video[0]
+                st.codec_context.thread_type = "AUTO"
+                for f in c.decode(st):
+                    if number(f) in more:
+                        more.discard(number(f))
+                        if not same(f, number(f)):
+                            return False
+                    if not more:
+                        break
+        return not more
+    except (av.error.FFmpegError, ValueError, IndexError):
+        return False
+
+
+def sc_frames(sc, fps): return max(1, round((sc.start + sc.duration) * fps) - round(sc.start * fps))
+
+
+def render_into(video, sc, d, fps, height, quality, progress=None, fresh=False):
+    """Render one scene to its place in the cache, instead of its older versions. Returns the file, its frames, and how many were drawn: 0 if
+    an earlier LTK drew it from the same code and it still looks the same (`fresh` doesn't ask)."""
     f, head, tail = scene_file(video, sc, d, fps, height, quality)
-    for old in os.listdir(d):
-        if old.startswith(head) and old.endswith(tail):
-            os.remove(os.path.join(d, old))
+    old = [x for x in os.listdir(d) if x.startswith(head) and x.endswith(tail)]
+    n = f"-{sc_frames(sc, fps)}{tail}"
+    for x in () if fresh else sorted((x for x in old if x.startswith((f"{head}{sc.key}-", f"{head}{sc.was}-")) and x.endswith(n)), key=lambda x: -os.path.getmtime(os.path.join(d, x))):
+        if looks_same(sc, os.path.join(d, x), fps, height):
+            with contextlib.suppress(FileNotFoundError):      # another process had the same idea
+                os.replace(os.path.join(d, x), f)
+        if os.path.exists(f):
+            return f, sc_frames(sc, fps), 0
+    for x in old:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(d, x))
     tmp = f"{f}.{os.getpid()}.tmp"      # the background worker and a render may be at the same scene for a moment
     try:
         n, k = render_scene(sc, tmp, fps, height, quality, progress)
@@ -866,18 +968,41 @@ def render_into(video, sc, d, fps, height, quality, progress=None):
     return f, n, k
 
 
+def _coding(path):
+    """What a player must know to read the pictures: files that differ in it can't be joined."""
+    import av
+    with av.open(path) as c:
+        x = c.streams.video[0].codec_context
+        return x.name, bytes(x.extradata or b"")
+
+
 def render(video, path, fps=60, height=1080, quality=1.0, progress=None, cache=True):
-    """Render a loaded video. Scenes whose code and timing haven't changed are reused from the cache."""
+    """Render a loaded video. Scenes whose code and timing haven't changed are reused from the cache. "scenes": (name, frames, drawn, seconds),
+    0 frames if it was there; "kept": the names of those that an earlier LTK drew."""
     d = os.path.join(os.path.dirname(os.path.abspath(path)) or ".", ".ltk")
     os.makedirs(d, exist_ok=True)
-    parts, stats, t0 = [], [], time.time()
+    parts, stats, kept, t0 = [], [], [], time.time()
+
+    def draw(i, fresh):
+        sc, t1 = video.scenes[i], time.time()
+        f, n, k = render_into(video, sc, d, fps, height, quality, (lambda u: progress((i + u) / len(video.scenes), sc.name)) if progress else None, fresh)
+        if not k:
+            kept.append(sc.name)
+        return f, (sc.name, n if k else 0, k, time.time() - t1)
     for i, sc in enumerate(video.scenes):
-        f, t1 = scene_file(video, sc, d, fps, height, quality)[0], time.time()
-        if not (cache and os.path.exists(f)):
-            f, n, k = render_into(video, sc, d, fps, height, quality, (lambda u, i=i: progress((i + u) / len(video.scenes), sc.name)) if progress else None)
-            stats.append((sc.name, n, k, time.time() - t1))
-        else:
-            stats.append((sc.name, 0, 0, 0.0))
+        f = scene_file(video, sc, d, fps, height, quality)[0]
+        f, st = draw(i, not cache) if not (cache and os.path.exists(f)) else (f, (sc.name, 0, 0, 0.0))
         parts.append(f)
+        stats.append(st)
+    if len({_coding(f) for f in parts}) > 1:      # some come from another encoder: draw those again
+        i = next((i for i, x in enumerate(stats) if x[2]), None)
+        if i is None:
+            i = 0
+            parts[0], stats[0] = draw(0, True)
+        now = _coding(parts[i])
+        for j, f in enumerate(parts):
+            if _coding(f) != now:
+                kept[:] = [x for x in kept if x != stats[j][0]]
+                parts[j], stats[j] = draw(j, True)
     join(parts, audio_mix(video), path, fps)
-    return dict(scenes=stats, seconds=time.time() - t0, duration=video.duration)
+    return dict(scenes=stats, seconds=time.time() - t0, duration=video.duration, kept=kept)

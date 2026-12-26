@@ -7,7 +7,7 @@ import numpy as np
 
 from .geom import Geom, L, M, Z, apply, inv, mul
 from .mob import BLUE_E, DEG, GREEN_E, GREY_D, PI, TAU, WHITE, YELLOW, Group, Mob, live
-from .space import Group3, Space, _val
+from .space import Group3, Space, _p3, _spot, _val
 
 __all__ = ["WorldMap", "km"]
 
@@ -146,11 +146,12 @@ class Earth(Group3):
 
     def __init__(self, space, r, center, land, sea, grid, opacity, paint, tilt, turn):
         self.r, self.tilt, self.turn = r, tilt, turn
-        self.c = c = np.array(center, float)
+        self.c = c = _spot(center)
 
         def ball(u, v):
             x, y, z = self._way(u, v)
-            return c[0] + r * x, c[1] + r * y, c[2] + r * z
+            q = _p3(c)
+            return q[0] + r * x, q[1] + r * y, q[2] + r * z
         self.globe = space.surface(ball, (-PI, PI), (-PI / 2, PI / 2),
                                    n=(96, 48), color=sea, opacity=opacity, mesh=(24, 12) if grid else False, mesh_opacity=0.25, pivot=c)
         self.land = space.wrap(self.globe, Mob()._shape(_geom([p.astype(np.float32) for p in _land()], True), land, 1.0, 0), *paint, res=400)
@@ -189,8 +190,8 @@ class Earth(Group3):
 
     def night(self, sun=(1, 0, 0), opacity=0.7):
         """The dark half: sun is the direction the light comes from, or a function of trackers. It stays put while the Earth turns."""
-        r = 1.006 * self.r
-        return self.space.sphere(r, self.c, color="#000000", opacity=opacity, mesh=False, shade=0, cut=(sun, 0) if callable(sun) else (np.array(sun, float), 0))
+        r, at = 1.006 * self.r, self.c if callable(self.c) or self.c.any() else 0      # the plane between day and night goes through the middle
+        return self.space.sphere(r, self.c, color="#000000", opacity=opacity, mesh=False, shade=0, cut=(sun if callable(sun) else np.array(sun, float), at))
 
     def facing(self, lat, lon):
         """The camera angles that look straight down on a place: sp.animate.orient(**earth.facing(48.9, 2.4))."""

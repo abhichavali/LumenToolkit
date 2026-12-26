@@ -37,6 +37,7 @@ def movie(name, secs=3, noise=False, **meta):
         v = o.add_stream("libx264", rate=60, options={"crf": "18", "preset": "ultrafast"})
         cc = v.codec_context
         cc.width, cc.height, cc.pix_fmt = 320, 180, "yuv420p"
+        cc.colorspace = cc.color_primaries = cc.color_trc = cc.color_range = 1      # bt709, as the renderer writes it
         a = o.add_stream("aac", rate=48000, layout="mono")
         for i in range(secs * 60):
             img = np.zeros((180, 320, 3), np.uint8)
@@ -92,6 +93,7 @@ assert Path("web/ep02.mp4").stat().st_size < full / 4 and "OVER" not in out, out
 with av.open("web/ep02.mp4") as c:
     v = c.streams.video[0]
     assert abs(c.duration / 1e6 - 3) < .15 and v.codec_context.name == "h264" and c.streams.audio, c.duration
+    assert [getattr(v.codec_context, k) for k in ("colorspace", "color_primaries", "color_trc", "color_range")] == [1] * 4, "the color standard got lost"
     assert abs(sum(1 for _ in c.decode(video=0)) - 3 * v.average_rate) <= 1
 assert "render the video first" in refused(site.web_copy, "nope")
 print("web copies ok")
