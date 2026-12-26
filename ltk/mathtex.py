@@ -10,10 +10,12 @@ Paths use only M L Q C Z, are closed, and are filled with the nonzero rule. Trea
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
+import sys
 import threading
 import unicodedata
 from dataclasses import dataclass, field
@@ -93,11 +95,10 @@ def shutdown():
         if engine is not None:
             engine.close()
             del engine
-            try:                                   # macOS keeps the freed pages unless asked
+            if sys.platform == "darwin":           # macOS keeps the freed pages unless asked
                 import ctypes
-                ctypes.CDLL(None).malloc_zone_pressure_relief(None, 0)
-            except (AttributeError, OSError):
-                pass
+                with contextlib.suppress(AttributeError, OSError):
+                    ctypes.CDLL(None).malloc_zone_pressure_relief(None, 0)
 
 
 # ---------------------------------------------------------------- cache

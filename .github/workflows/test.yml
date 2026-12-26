@@ -38,21 +38,29 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File install.ps1
       - run: echo "PY=$([ -d .venv/Scripts ] && echo .venv/Scripts/python.exe || echo .venv/bin/python)" >> "$GITHUB_ENV"
       - name: Make a small video with the installed command
+        timeout-minutes: 10
         run: PATH="$HOME/.local/bin:$PATH" $PY tests/smoke.py
       - run: $PY tests/test_core.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_mathtex.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_space.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_preview.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_site.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_voice.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - run: $PY tests/test_voices.py
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
       - uses: actions/upload-artifact@v7
         if: always()
         with:

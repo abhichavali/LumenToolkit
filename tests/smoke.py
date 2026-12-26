@@ -3,6 +3,7 @@ in a monospaced font; check, stills, render. With the voice on this computer, al
 import os
 import platform
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -12,13 +13,19 @@ sys.path.insert(0, os.path.dirname(HERE))
 SCENES = ["rewrite_a_line", "domain_coloring", "slice_and_lift", "stripes_from_noise", "watch_your_code"]
 
 
-def run(*args, voice="off"):
+def run(*args, voice="off", most=240):
     t = time.time()
-    r = subprocess.run([shutil.which("ltk") or sys.exit("no `ltk` command on the PATH"), *args], cwd=OUT, capture_output=True, text=True, encoding="utf-8",
-                       env={**os.environ, "LTK_VOICE": voice})
-    print(f"$ ltk {' '.join(args)}   ({time.time() - t:.1f} s, exit {r.returncode})\n{r.stdout}{r.stderr}", flush=True)
-    assert r.returncode == 0, "that failed"
-    return r.stdout
+    p = subprocess.Popen([shutil.which("ltk") or sys.exit("no `ltk` command on the PATH"), *args], cwd=OUT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", env={**os.environ, "LTK_VOICE": voice, "PYTHONFAULTHANDLER": "1"})
+    try:
+        out, err = p.communicate(timeout=most)
+    except subprocess.TimeoutExpired:       # say where it was: faulthandler prints every thread's stack
+        p.send_signal(getattr(signal, "SIGABRT" if os.name == "posix" else "SIGTERM"))
+        out, err = p.communicate(timeout=30)
+        err += f"\nstill running after {most} s"
+    print(f"$ ltk {' '.join(args)}   ({time.time() - t:.1f} s, exit {p.returncode})\n{out}{err}", flush=True)
+    assert p.returncode == 0, "that failed"
+    return out
 
 
 if __name__ == "__main__":

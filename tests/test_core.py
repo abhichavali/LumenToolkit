@@ -4,6 +4,8 @@
     for i in 1 2 3; do .venv/bin/python tests/test_core.py --part $i/3 & done; wait     the same in a third of the time
 
 Voice timing is estimated (no model). A case marked known= fails for a reason we haven't fixed; it doesn't fail the run."""
+import contextlib
+import io
 import math
 import os
 import random
@@ -484,9 +486,19 @@ def one(s):
         assert "heavy (v.py:4)" in (slow.report(6) or "") and slow.report(1) is None, slow.report(6)
 
 
+@contextlib.contextmanager
+def reading_noted(yes):
+    """As on a disk that notes when a file is read, or on one that doesn't, like most on Windows. The tests set the times themselves."""
+    import ltk.check as C
+    was, C.notes_reading = C.notes_reading, lambda folder: yes
+    try:
+        yield
+    finally:
+        C.notes_reading = was
+
+
 @case
 def only_unseen_pictures_are_shown_again():
-    import contextlib
     import io
     from PIL import Image
     from ltk import cli
@@ -499,7 +511,7 @@ def two(s):
     s.add(*[Line((-6, y / 14, 0), (-3, y / 14, 0), color=YELLOW, stroke_width=2) for y in range(-40, 40)])      # what JPEG blurs most
     c = Square(color=BLUE); s.play(ShowCreation(c)); s.play(c.animate.shift(LEFT)); s.wait()
 """
-    with tempfile.TemporaryDirectory() as d:
+    with reading_noted(True), tempfile.TemporaryDirectory() as d:
         f, board = os.path.join(d, "v.py"), os.path.join(d, ".ltk", "board")
 
         def check(a, b, read=()):
@@ -518,6 +530,8 @@ def two(s):
         assert "(%d pictures)" % n in check("BLUE", "GREEN"), "still not looked at"
         assert Image.open(os.path.join(board, "new.jpg")).width > 1000            # this looks at it, too
         assert check("BLUE", "GREEN", ("new.jpg",)).count("(nothing new)") == 2
+        with reading_noted(False):       # nobody can tell: what one check showed counts as seen at the next
+            assert "new.jpg" in check("BLUE", "RED") and check("BLUE", "RED").count("(nothing new)") == 2
 
 
 def _cli(*a, stdin=""):
@@ -564,7 +578,7 @@ def the_finished_file_is_looked_at():
     from PIL import Image
     import ltk.render as R
     R._engine = lambda: "test"
-    with Dir() as d:
+    with reading_noted(True), Dir() as d:
         f = os.path.join(d.d, "v.py")
         text = "from ltk import *\n" + "".join(f"@scene\ndef {n}(s):\n    s.play(FadeIn(Square(color={c})))\n    s.wait({w})\n" for n, c, w in (("one", "RED", 9), ("two", "BLUE", 9)))
         sheet = os.path.join(d.d, "out", "v.sheet.jpg")

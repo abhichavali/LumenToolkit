@@ -24,15 +24,21 @@ NO_GL = "LTK draws with OpenGL 3.3 and found none here. " + (
     if sys.platform.startswith("linux") else "Install or update your graphics driver.")
 
 
-def _context(moderngl):
-    """An OpenGL context without a window. Linux: EGL first, which needs no display and falls back to Mesa's software drawing."""
+def _context(moderngl, skia):
+    """An OpenGL context without a window, and Skia on top of it. Linux: EGL first, which needs no display and falls back to Mesa's software drawing.
+    Skia looks for a GLX context there, unless it's told that ours is EGL."""
     err = None
     for how in ({"backend": "egl"}, {}) if sys.platform.startswith("linux") else ({},):
         try:
-            return moderngl.create_standalone_context(require=330, **how)
+            ctx = moderngl.create_standalone_context(require=330, **how)
+            gr = skia.GrDirectContext.MakeGL(*([skia.GrGLInterface.MakeEGL()] if how else []))
+            if gr is not None:
+                return ctx, gr
+            err = f"Skia can't draw on {ctx.info['GL_RENDERER']}, {ctx.info['GL_VERSION']}"
+            ctx.release()
         except Exception as e:  # noqa: BLE001 - every platform has its own kinds
             err = e
-    raise RuntimeError(f"{NO_GL} ({err})") from err
+    raise RuntimeError(f"{NO_GL} ({err})")
 
 
 class _GL:
@@ -41,10 +47,7 @@ class _GL:
     def __init__(self):
         import moderngl
         import skia
-        self.ctx = _context(moderngl)
-        self.gr = skia.GrDirectContext.MakeGL()
-        if self.gr is None:
-            raise RuntimeError(NO_GL)
+        self.ctx, self.gr = _context(moderngl, skia)
         self.gr.setResourceCacheLimit(96 << 20)
         self.targets = {}
 
