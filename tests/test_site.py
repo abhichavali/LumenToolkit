@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import av  # noqa: E402
 import numpy as np  # noqa: E402
 from ltk import site  # noqa: E402
+from ltk.system import NoLookup  # noqa: E402
 
 (tmp / "proj/out").mkdir(parents=True)
 os.chdir(tmp / "proj")
@@ -253,7 +254,7 @@ sdk = bool(importlib.util.find_spec("anthropic"))
 ask = {"system": "TRANSCRIPT\n[0:01] One two.", "messages": [{"role": "user", "content": "Why?"}]}
 Path("web/.anthropic_api_key").write_text("sk-test-file\n")
 os.environ["ANTHROPIC_WORKSPACE_ID"] = "wrkspc_test"
-api, os.environ["ANTHROPIC_BASE_URL"] = start(http.server.ThreadingHTTPServer(("127.0.0.1", 0), Mock))
+api, os.environ["ANTHROPIC_BASE_URL"] = start(type("Server", (NoLookup, http.server.ThreadingHTTPServer), {})(("127.0.0.1", 0), Mock))
 log = io.StringIO()
 with contextlib.redirect_stdout(log):
     srv, base = start(site.server("web", 0, quiet=True))

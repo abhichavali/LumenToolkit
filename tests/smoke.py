@@ -36,7 +36,9 @@ if __name__ == "__main__":
     OUT = os.path.join(HERE, "out", "smoke")
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)
-    print(platform.platform(), "| Python", platform.python_version(), "|", gl().ctx.info["GL_RENDERER"], "|", gl().ctx.info["GL_VERSION"])
+    card = gl().ctx.info["GL_RENDERER"]
+    print(platform.platform(), "| Python", platform.python_version(), "|", card, "|", gl().ctx.info["GL_VERSION"])
+    small = ["--height", "180", "--fps", "8"] if "Apple Software" in card else []      # a Mac without a graphics card, such as GitHub's: a tenth of a second for each picture
     code = "\n\n".join(run("recipe", n).strip() for n in SCENES)
     with open(os.path.join(OUT, "smoke.py"), "w", encoding="utf-8") as f:
         f.write('"""Smoke: 2πr × ½"""\nfrom ltk import *\n\n' + code.replace("@scene", "\n@scene") + '''
@@ -49,7 +51,7 @@ def spoken(s):
 ''')
     run("check", "smoke.py")
     run("still", "smoke.py", "spoken@flip", "slice_and_lift@4", "-o", "stills.jpg")
-    run("render", "smoke.py", "--draft")
+    run("render", "smoke.py", "--draft", *small)
     with av.open(os.path.join(OUT, "out", "smoke.draft.mp4")) as c:
         v, a = c.streams.video[0], c.streams.audio[0]
         long = [float(x.duration * x.time_base) for x in (v, a)]
@@ -59,7 +61,7 @@ def spoken(s):
     assert abs(long[0] - long[1]) < .1 and n > 300 and max(light) > 5 and np.std(light) > 1
     from ltk import voice
     if voice.ready():
-        run("render", "smoke.py", "--scene", "spoken", voice="on")
+        run("render", "smoke.py", "--scene", "spoken", *small, voice="on")
         clip = voice.cached("Take the list, and flip it around.")
         print(f"{voice.voices.get().about}: {clip.dur:.2f} s, " + ", ".join(f"{w.text} {w.start:.2f}" for w in clip.words))
         assert len(clip.words) == 7 and 1.5 < clip.dur < 4

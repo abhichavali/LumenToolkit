@@ -26,6 +26,7 @@ import numpy as np  # noqa: E402
 
 import ltk.align  # noqa: E402
 from ltk import cli, voice as V, voices  # noqa: E402
+from ltk.system import NoLookup  # noqa: E402
 from ltk.voices import menu, own, service  # noqa: E402
 
 KEY = "sk-or-v1-not-a-real-key"
@@ -119,7 +120,7 @@ class Service(BaseHTTPRequestHandler):
         self.send(200, wav_bytes(x), "audio/wav")
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Service)
+server = type("Server", (NoLookup, ThreadingHTTPServer), {})(("127.0.0.1", 0), Service)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{server.server_address[1]}/v1"
 service.OPENROUTER = URL

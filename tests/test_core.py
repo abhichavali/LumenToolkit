@@ -83,8 +83,13 @@ def drift(a, b):
     return float(np.abs(a.astype(int) - b.astype(int)).mean())
 
 
+def by_software():
+    """Is this Apple's software renderer? It draws on Macs without a graphics card, such as GitHub's, and the last bit of a color isn't always the same."""
+    return "Apple Software" in gl().ctx.info["GL_RENDERER"]
+
+
 def same(a, b, what, tol=0):
-    d = far(a, b)
+    d, tol = far(a, b), max(tol, int(by_software()))
     assert d <= tol, f"{what}: pixels differ by up to {d} ({int((np.abs(a.astype(int) - b.astype(int)).max(2) > tol).sum())} pixels)"
 
 

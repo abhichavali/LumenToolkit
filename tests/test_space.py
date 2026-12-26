@@ -26,7 +26,12 @@ def px(im, p):
     return im[y - 1:y + 2, x - 1:x + 2].reshape(-1, 3).mean(0)
 
 
-def lit(im): return float((im.max(-1) > 40).mean())
+def lit(im, over=40): return float((im.max(-1) > over).mean())
+
+
+def faint():
+    """Apple's software renderer, on Macs without a graphics card such as GitHub's, gives half of dFdx, so a mesh's lines come out half as bright."""
+    return 0.5 if "Apple Software" in render.gl().ctx.info["GL_RENDERER"] else 1
 
 
 def test_projection_matches_2d_from_above():
@@ -521,7 +526,7 @@ def test_grid_without_a_sheet():
             s.wait(1)
         return render.frame(build(f)[0], 0.5, W)
     im = shot(0)
-    assert px(im, (0.5, 0.5))[0] < 3 and lit(im) > 0.01 and px(shot(.25), (0.5, 0.5))[0] > 40
+    assert px(im, (0.5, 0.5))[0] < 3 and lit(im, 40 * faint()) > 0.01 and px(shot(.25), (0.5, 0.5))[0] > 40
 
 
 def test_loop_variables_survive_a_helper():
@@ -691,7 +696,7 @@ def test_everything_follows_a_function():
         s = build(lambda s: f(s, make))[0]
         got, want = ([render.frame(z, t, W).astype(int) for z, t in zz] for zz in
                      (((s, .2), (s, 1.9)), ((build(lambda s: f(s, make, 0.0))[0], .2), (build(lambda s: f(s, make, 1.5))[0], 1.9))))
-        assert np.abs(want[0] - want[1]).max() > 60, f"{name}: the test itself shows no difference"
+        assert np.abs(want[0] - want[1]).max() > 60 * faint(), f"{name}: the test itself shows no difference"
         assert all(np.abs(a - b).max() < 30 for a, b in zip(got, want)), f"{name} doesn't follow: off by {[int(np.abs(a - b).max()) for a, b in zip(got, want)]}"
         with tempfile.TemporaryDirectory() as d:
             n, k = render.render_scene(s, os.path.join(d, "x.mp4"), 30, 90)

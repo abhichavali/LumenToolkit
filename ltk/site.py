@@ -29,6 +29,8 @@ import urllib.request
 from html import escape
 from pathlib import Path
 
+from ltk.system import NoLookup
+
 ASSETS = Path(__file__).resolve().parent / "assets" / "site"
 CAP = 30e6                        # bytes per web video: claude.ai artifacts take 32 MB a file
 MODEL = "claude-sonnet-5-6"       # chat
@@ -656,7 +658,7 @@ def server(folder="web", port=8000, chat=True, ranges=True, no_store=False, kbps
     sdk = bool(importlib.util.find_spec("anthropic"))
     H = type("H", (Handler,), dict(ranges=ranges, no_store=no_store, quiet=quiet, kbps=kbps,
                                    chat=(key, ws) if key and sdk else None))
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(H, directory=str(folder)))
+    srv = type("Server", (NoLookup, http.server.ThreadingHTTPServer), {})(("127.0.0.1", port), functools.partial(H, directory=str(folder)))
     state = ("off" if not chat else "off (no Anthropic API key found)" if not key
              else f"on ({MODEL}; key from {where}; workspace id {'set' if ws else 'not set'})" if sdk
              else "off (found a key, but the anthropic package is missing: pip install anthropic)")

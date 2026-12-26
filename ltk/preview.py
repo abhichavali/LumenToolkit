@@ -28,7 +28,7 @@ import traceback
 import urllib.parse
 import wave
 
-from ltk.system import detached
+from ltk.system import NoLookup, detached
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -556,7 +556,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p.pages -= 1
 
 
-class Server(http.server.ThreadingHTTPServer):
+class Server(NoLookup, http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
 

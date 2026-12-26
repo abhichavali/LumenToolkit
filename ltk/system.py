@@ -95,6 +95,16 @@ def locked(f, waiting=None):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+class NoLookup:
+    """Goes before a server from http.server, which looks up a name for this computer when it starts, and never uses it. On a Mac whose network knows
+    no such name that takes half a minute."""
+
+    def server_bind(self):
+        import socketserver
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 _notes = {}
 
 
