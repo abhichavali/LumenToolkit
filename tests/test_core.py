@@ -252,6 +252,19 @@ def only_a_shape_that_is_really_there_covers_text():
 
 
 @case
+def only_the_overview_may_say_in_this_video():
+    from ltk.check import lint_scene
+
+    def f(s):
+        s.say("In this video we'll cut a cube, and see why the cut can have six sides.", FadeIn(Square()))
+    sc = build(f)
+    flagged = lambda: any("in this video" in m for _, m in lint_scene(sc))
+    assert sc.start == 0 and not flagged()
+    sc.start = 60.0
+    assert flagged()
+
+
+@case
 def clipped_narration_is_reported():
     from ltk.check import lint_words
     clipped = "It stops. Nobody told it to stop. Seven hold it. So what changed here? " * 25

@@ -301,7 +301,7 @@ def lint_scene(sc):
     ev = sorted([(a, b) for a, b, n in sc.plays if n not in ("Sound", "Clicks")])
     for b in sc.beats:
         for p in CLICHES:
-            if p in b.text.lower():
+            if p in b.text.lower() and not (p == "in this video" and sc.start == 0):  # the first scene is the overview, which says what's coming
                 add(b.t0, ("cliche", p), f"narration cliché {p!r}: say the specific thing instead")
         n = len(b.text.split())
         if getattr(b, "over", 0) > 2:

@@ -17,6 +17,10 @@ files in one command), numbers and recipes, the file with its first check, look 
 knows only the prerequisites should follow every step without pausing to rebuild one. A longer video is fine if the time goes into explaining, and not if it goes into covering more. When something has to go, drop
 a side idea and never the explanation of one that stays.
 
+**Start with the overview, always.** The first scene of every video says in plain English what we'll cover and why it matters, so clearly that someone who has never heard of the topic could repeat it to a friend. It gives one
+concrete case that needs this, what the topic is for, and what each part is trying to do. Symbols, formal definitions and proofs come later and hang on it. A story or a puzzle may start it, as long as the viewer knows within half a minute what
+the video is about. "The first minute" in `craft.md` says how.
+
 Setup check: `ltk --help`. If there's no such command, get LTK, with the user's yes: `git clone -b ltk https://github.com/abhichavali/LumenToolkit.git ~/LTK`, then `~/LTK/install.sh`
 (Windows: `powershell -ExecutionPolicy Bypass -File install.ps1` in that folder). If it's installed but not on the PATH, it's `~/.local/bin/ltk`.
 
@@ -27,12 +31,14 @@ ask the user to let `ltk` run outside the sandbox, or put the video in the folde
 ## 1. Find the idea (this is the video)
 
 Read `craft.md` in this folder, and `API.md` with it. Then settle these, in writing, in at most 20 lines at the top of the video file (as its docstring):
-- **Open with**: which opening from craft.md, and what's on screen in the first 20 seconds.
+- **Overview**: what the first minute says, in everyday words: the case it starts from, what this is about in one sentence, the two to four parts with what each does for us, and what
+  the viewer can do or explain by the end. And what's on screen meanwhile.
 - **Viewer**: what they already know, in one line. Everything else is explained the first time it's used, and an old fact the argument leans on gets a one-sentence reminder.
-- **Why care**: the real problem behind the topic, as one concrete case, and what goes wrong or stays puzzling without the answer. It's told in the opening or right after it, before any machinery.
+- **Why care**: the real problem behind the topic, as one concrete case, and what goes wrong or stays puzzling without the answer. It's told in the overview, before any machinery.
 - **Essentials**: the three to six things this viewer must understand by the end (what it is, how it works, why it's true, where it stops being true), each with the scene that explains it and
-  the example it's explained on. Everything on the list is explained, not mentioned. What isn't on it stays out.
-- **Aha**: one sentence, and the one movement on screen that delivers it.
+  the example it's explained on. Everything on the list is explained, not mentioned. What isn't on it stays out. The overview doesn't go through
+  this list: it names the two to four parts that the essentials fall into.
+- **Aha**: one sentence, and the one movement on screen that delivers it. The overview may say what this idea does for us, but not why it works.
 - **The picture**: the thing itself (a crowd of players, a hinged rod, a loop of wire, a grid being sheared), and what moves in it at each step. A graph follows
   the thing, on the same clock, or one point of it comes alive as the thing. Say for each scene what you'd see with the sound off. `check` counts graph scenes in a row: two at most.
 - **The wish**: what the viewer would try first, what blocks it, and what they'd then wish were true, just before the aha.
@@ -40,7 +46,7 @@ Read `craft.md` in this folder, and `API.md` with it. Then settle these, in writ
 - **Their doubt**: the best objection to the argument, in the viewer's words, and where it's answered: a sentence will often do. It needn't be a scene, and never the same place in every video.
 - **Example**: the smallest case that still has the whole structure, with its real numbers, and why those numbers aren't special.
 - **Chain**: the scenes in one line each, joined by "but" or "so", each with its number of `say` lines (see section 2 for the total). A "next" means the order is arbitrary: fix it.
-- **Unlike the last two**: run `ltk script` on the user's two newest videos, if there are any, and name how this opening, turn and ending differ.
+- **Unlike the last two**: run `ltk script` on the user's two newest videos, if there are any, and name how this one's case, turn and ending differ. The overview is in all of them.
 
 Check every number and formula with `ltk py facts.py` (or `ltk py <<'E'`: Python with numpy) before it goes in a script, and every claim in words too: look for the case that breaks "always", "only", "must"
 ("evenly spaced points keep pairing up" is false for six). If the user gave a source, read all of it once.
@@ -52,6 +58,8 @@ Read `API.md` (everything there is to know; don't read the toolkit's source), an
 `fields.md` (heat, waves, fluids, crowds, networks, molecules, cells), `play.md` (mechanics, light, chance, algorithms, neural nets),
 `maps.md` (warped space, fractals, epicycles, implicit curves), `space.md` (3D beyond the basics). Then write the whole file: `colors(...)`, facts asserted in code,
 small builder functions for anything used in two scenes, then the scenes. While writing:
+- **The first scene is the overview**: `@scene(title="Overview")`, four to six `say` lines, about a minute, counted in the total below. When a part's turn comes, its scene starts from the picture it had there and one phrase of its words, so
+  the viewer knows where they are. That's enough: don't announce it again.
 - Talk as you would to one friend at a whiteboard, symbols as spoken. Most sentences run 15-30 words; under five, once a scene. Point at the picture ("this
   yellow strip", "these two arrows"), say what a step is for ("to see why", "what we want is"), and let the viewer do things ("if you slide this along, you'll find").
   "So" and "because" together at most ten times per 1000 words. Give them things to do ("imagine", "suppose"), and after
@@ -78,8 +86,8 @@ scene: its pictures at the end of every line and wherever it looks different in 
 
 **Look at everything, then fix everything.** In one turn, Read all the boards (several Reads at once) and run `ltk script <slug>.py`. Look as the viewer: does each frame show what its
 caption says? Is the eye drawn to one place? Is it large, and does it use the room? Is an answer on screen before the words that reach it, above all after a question? Read the words as someone who knows only the prerequisites: mark every term used before it's explained,
-every conclusion without its reason, every sentence that would survive with another topic's name in it. Then go down the list of essentials, and for each one point to the lines that say what it's for, what it means,
-an example, and why it's true. Where one is missing, write it: a thin explanation is as much a fault as an overlap, and `check` can't see it. Nothing may give the aha away early, and what the viewer needs in order
+every conclusion without its reason, every sentence that would survive with another topic's name in it. Read the first scene alone, as someone who has never heard of the topic: can you say what the video will cover, what each part is for,
+and why anybody needs it? If not, rewrite it before anything else. Then go down the list of essentials, and for each one point to the lines that say what it's for, what it means, an example, and why it's true. Where one is missing, write it: a thin explanation is as much a fault as an overlap, and `check` can't see it. Nothing may give away early why the key idea works, and what the viewer needs in order
 to feel it must be planted before it. Then make all the changes, words and pictures, in one go, which also checks:
 
 ```bash
@@ -100,8 +108,8 @@ The old text must stand in the file once (`<<<< all` changes every place). `firs
 After that, `check` and `edit` put only the pictures you haven't seen on one sheet, `new.jpg`: Read that, not the boards again. Two rounds is normal. `ltk still <slug>.py 'scene@phrase' 'scene@12.5'`
 draws other moments, several in one image: for a motion you're unsure of, not to go through the video once more.
 
-For a video that matters, have one fresh agent (a subagent, or a new session) read the words alone (`ltk script`): it takes two minutes and finds things you can't see. Tell it what the viewer knows, and ask for every place where it had to fill in a step
-itself, and for the main idea explained back in its own words. What it gets wrong or leaves vague, the script didn't explain. If you can't start one, read the words once more yourself, as that viewer.
+For a video that matters, have one fresh agent (a subagent, or a new session) read the words alone (`ltk script`): it takes two minutes and finds things you can't see. Tell it what the viewer knows.
+Have it read the first scene alone, and say what the video will cover and why that matters. Then, for the rest, ask for every place where it had to fill in a step itself, and for the main idea explained back in its own words. What it gets wrong or leaves vague, the script didn't explain. If you can't start one, read the words once more yourself, as that viewer.
 
 ## 4. Render
 
@@ -116,5 +124,6 @@ Tell the user: the path, the length, the chapters, and plainly what you think is
 ## Longer work
 - **Over ~12 minutes, or a series**: settle the idea and the chain for all parts first and get the user's go-ahead. Then one file per part, each written by one
   agent given: this skill, the shared `colors`/builders file, and its part of the chain. Don't split a part between agents: the picture has to stay continuous.
+  Every part has its own overview, which also says in a sentence what the parts before it gave us and where this one fits.
 - **The user wants to approve the script first** (or `--script-only`): write the file with narration and one-line comments for the picture, show them `ltk script`.
-- **A website around the videos** (chapters, transcript, checkpoints that pause for the viewer, chat): `site.md`.
+- **A website around the videos** (contents, transcript, checkpoints that pause for the viewer, chat): `site.md`.

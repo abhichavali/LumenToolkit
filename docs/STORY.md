@@ -9,6 +9,7 @@ His own advice [1][2][3][4], paraphrased: do not open with definitions. Put the 
 ## 1. The decisions
 
 **Opening question**
+- LTK's videos all begin with an overview: in plain words, what we'll cover and why it matters ("The first minute" in `plugin/skills/ltk/craft.md`). The question below is what that overview starts from. It doesn't replace it.
 - Pick a question that a viewer can understand without the topic's name. "How many times do these blocks collide?" passes. "What is a phase space?" fails.
 - Show the odd thing happening, with numbers, before you explain. Mass ratios 1, 100, 10,000 give 3, 31, 314 collisions.
 - Choose the kind that fits: a result too odd to ignore (blocks), a gap in something familiar (two ways to combine lists, is there a third?), a bug (a model plane that jerks at one heading, hairy ball), or a quiz most people fail (Grover).
@@ -145,7 +146,7 @@ Quick test: replace the topic's name with another topic's. If the script still r
 
 ## 4. Answer these before you write a script
 
-1. What does the viewer see in the first 20 seconds that they cannot explain?
+1. After the first minute, can the viewer say what the video covers and why it matters? And what have they seen that they cannot explain yet?
 2. What will most viewers wrongly expect, and when do I let them commit to it?
 3. What is the aha in one sentence, and which single movement on screen delivers it?
 4. Which one picture carries the argument, and what changes in it at each step?

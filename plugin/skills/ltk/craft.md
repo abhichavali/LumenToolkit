@@ -1,12 +1,32 @@
 # How a video thinks
 
-Pick three or four of these and drop the rest: a video that uses them all is the same video every time. What good ones share is that each step
-exists because the one before it left something unexplained.
+What good videos share is that the viewer knows from the first minute where they're going and why, and that each step exists because the one before it left something unexplained.
+"The first minute" and "Explaining it" are in every video. The rest is choices.
+
+## The first minute
+Every video opens with an overview, before anything else: the whole topic in plain English, as you'd tell it to a friend who has never heard of it. It takes 45 to 75 seconds, in four to six lines, and answers three questions.
+- **Why does it matter?** One concrete case: who needs something, and what goes wrong, or takes far too long, without it.
+- **What is it?** The topic by its name, and what it's for, in one sentence of everyday words. It comes within the first half minute.
+- **What will we cover?** The two to four parts of the video, in everyday words: what each does for us, and what it leaves open that the next one is for. Then what the viewer will be able to do or explain at the end.
+
+There are no symbols to read, no formal definitions, no proofs, and no word that has to be looked up. If the plain version leaves out something that matters, the scene that explains it says so.
+**On screen** is the case itself, and then the parts, as things and not as a bulleted list: a small picture of each, arriving with its words, in the order they have in the argument. Each comes back, large, when its scene begins.
+**The surprise** survives this. Say what the key idea does for us, and leave why it works for its scene. Where being clear and keeping a secret pull apart, be clear.
+**What it isn't**: a teaser, a list of chapter titles, or a textbook definition. This is the one place where a video announces what's coming, and "in this video" is fine here.
+
+The same minute, vague and then clear, for multiplying with the fast Fourier transform:
+- Vague: "What if I told you that a circle can multiply? Let's fold one up, once, twice, three times, and watch what comes out."
+- Clear: "If you multiply two numbers with a million digits the way we learned at school, every digit of one meets every digit of the other. That's a trillion small products, and a computer doing a billion a second needs about
+  seventeen minutes. This video is about a way to get the same answer in an eighth of a second. It's called the fast Fourier transform, and it's also how a computer takes a sound apart into its notes. We'll get there in three
+  steps. First we'll trade each number for a set of measurements, which are easy to multiply. Then comes the catch: taking those measurements is as slow as the multiplication we wanted to avoid. And then we'll take them at
+  points around a circle, where one piece of work serves many of them at once, and that's what saves the time. By the end you'll be able to multiply two small numbers this way yourself, and say what each step was for."
+
+On screen: the two long numbers with a clock running, then three small pictures from left to right, one for each step.
 
 ## Choices
-**The opening.** Choose one, and know why the others are worse here: a strange object, shown and described for a minute before anything is asked;
-the formula they came for, and the symbol in it that has no business there; a true story about someone stuck; a puzzle stated in full and left open;
-the plain claim, run once so they see it happen. Saying the topic's name in the first minute is fine.
+Pick three or four of these and drop the rest: a video that uses them all is the same video every time.
+**The way in.** What the overview starts from, in a line or two. Choose one, and know why the others are worse here: a strange object; the formula they came for, shown as something they'll be able to read by the end;
+a true story about someone stuck; a puzzle; the plain claim, run once so they see it happen. If it deserves longer, come back to it after the overview, when they know what it's for.
 **The viewer's voice.** Either they guess (everything needed is on screen, 2-5 s of quiet, once or twice a video), or they object: put the doubt a careful
 viewer has right now in their words, and answer it at length, even if the answer is "you're partly right". A wrong guess that you say for them and knock
 down in the next line is neither.
@@ -27,10 +47,10 @@ furthest, and drive the parameter so the surprise takes the time. Then leave 3-5
 to take away, on the picture they now know (a new setting has to be explained first, and that's a poor last minute); the opening picture, read differently. Stop on the last useful sentence, not the most quotable. The assumption is everyone's first choice, so take it only if the other three are worse.
 
 ## Explaining it
-This part isn't a choice: every video does all of it. At any moment the viewer can say what we're trying to find out and how this step helps. The usual failure is a script where every line is
+Every video does all of this. At any moment the viewer can say what we're trying to find out and how this step helps. The usual failure is a script where every line is
 true and the viewer has to work out for themselves why it follows and why it matters.
 
-**Why it matters comes first.** In the opening or right after it, one concrete case: who was stuck, what they needed, what goes wrong without it. Half a minute to a minute, on the picture. A list of applications isn't a reason.
+**Why it matters comes first.** The overview says it for the whole video, with its concrete case. Each part then says it again for itself: what we're stuck on, and why this might help. A list of applications isn't a reason.
 **Once around each idea.** What we need it for; what it is, in plain words, on the picture; the small example, with its numbers; why it's true; what we can do now that we couldn't a minute ago.
 A small idea gets that in three or four sentences, the slow step gets whole scenes. Vary the order, so it never sounds like a form being filled in.
 **No missing steps.** You know this too well to feel the gaps. When a line leans on something from school, remind them in half a sentence ("two points fix a line, and in the same way three fix a parabola").
@@ -38,7 +58,7 @@ When two steps got merged because they're obvious to you, pull them apart.
 **A formula gets read.** Say what it claims, then what each part is doing there, then what happens when one part gets large or goes to zero, then put the example's numbers in and see that it comes out right.
 **Where we are.** After a dense stretch, pull back to the whole picture and say what we were after, what we've got and what's missing: "So we can test one guess quickly. What we still can't do is say which guess to try first."
 **Where it stops.** The condition it needs, and the misreading most people walk away with, each said at the place where it matters.
-**What padding is.** History, praise, announcements, side results, the same thing again from the same angle. To test a sentence, take it out: if the viewer loses a reason, a meaning, an example or their place, it stays.
+**What padding is.** History, praise, announcements after the overview, side results, the same thing again from the same angle. To test a sentence, take it out: if the viewer loses a reason, a meaning, an example or their place, it stays.
 
 The same step, thin and then explained, with a square whose side grows a little:
 - Thin: "The square grows by two x d x, plus d x squared, which we can ignore, so the derivative is two x."
@@ -65,7 +85,7 @@ says what comes next lets them see it. After the hardest sentence of a scene, sa
 He almost never confesses ("this bothers me", "I picked these numbers", "I'm skipping"): once per video is plenty.
 
 ## Tells of an AI explainer, and what to do instead
-1. *Opens with a definition, or a question nobody has yet.* -> Shear a grid carrying twelve arrows, and let them notice two before you ask.
+1. *Opens with a definition, or a question nobody has yet.* -> Twelve arrows, and a push that turns ten of them: "This video is about finding the two that keep their direction, because along them a complicated push is only a stretch."
 2. *Asks and answers in one breath.* "But what is a derivative? It's the rate of change." -> A photo of a moving car: "Nothing moves in a photo, so what could its speed at this instant even mean?"
 3. *Praise with nobody behind it.* "This elegant pattern reveals the beauty of numbers." -> Say what surprised you, and why it shouldn't be true.
 4. *Cards, bullets, icons.* -> One row of dots with a live variance. Slide them, and nothing happens; double the spacing, and it's four times as large. Why four, and not two?
