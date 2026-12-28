@@ -652,7 +652,7 @@ def main(argv=None):
     q.add_argument("file", nargs="?")
     q.add_argument("args", nargs=argparse.REMAINDER)
     q.set_defaults(fn=py)
-    q = sub.add_parser("site", help="a study page for the rendered videos in out/: chapters, transcript, checkpoints, quiz")
+    q = sub.add_parser("site", help="a study page for the rendered videos in out/: contents, transcript, checkpoints, quiz")
     q.add_argument("names", nargs="*", help="videos in out/, in order (default: all)")
     q.add_argument("--title", default="")
     q.add_argument("--kicker", default="", help="small line above the title")

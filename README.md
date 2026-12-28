@@ -177,7 +177,7 @@ The agent runs these for you. They are just as usable by hand.
 | `ltk voices` | Lists the voices, and lets you hear, choose or add one. |
 | `ltk py facts.py` | Runs Python with numpy and LTK at hand, to check the numbers a video states. |
 | `ltk recipe [name]` | Tested animation patterns to adapt. |
-| `ltk site`, `ltk serve`, `ltk guide` | A study page for finished videos: chapters, transcript, checkpoints, quizzes, a study guide, six dark themes. |
+| `ltk site`, `ltk serve`, `ltk guide` | A study page for finished videos: a table of contents, transcript, checkpoints, quizzes, a study guide, six dark themes. |
 
 ## In this folder
 

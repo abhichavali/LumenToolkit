@@ -1,7 +1,7 @@
 """The study website around rendered videos. Run in the project folder, after `ltk render`.
 
     web_copy(name)            out/<name>.mp4 -> web/<name>.mp4, under claude.ai's 32 MB a file
-    build_site(names)         web/index.html: player, chapters, captions, transcript, resume, checkpoints, quiz, chat
+    build_site(names)         web/index.html: player, contents, captions, transcript, resume, checkpoints, quiz, chat
     youtube({name: url})      play a video from YouTube on the site instead of shipping its file
     guide("guide.md")         web/guide.html: a handout to print or read, worked at the video's checkpoints (no LaTeX)
     serve("web")              http://127.0.0.1:8000, seekable, with the chat box answered by Claude using YOUR API key

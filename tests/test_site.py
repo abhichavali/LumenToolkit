@@ -112,6 +112,7 @@ looks = dict(re.findall(r'\[data-look="(\w+)"\] \{ --paper: (#\w+)', css))
 assert [n.lower() for n in re.findall(r"'([A-Z]\w+)'", js.split("];")[0])] == list(looks) and len(looks) > 3, looks
 assert all(int(c[1], 16) < 5 and int(c[len(c) // 2], 16) < 5 for c in looks.values()), looks  # little red, little green
 assert 'batch 1: {"ep01.mp4"' in out and "chat: off" in out and "sample" not in out and "chat" not in data, out
+assert '<nav class="toc"' in page and "#ch'" not in page  # the contents: every video of the page, drawn from the chapters in its data
 assert "web/ep0" not in out, out  # both web copies were up to date
 if importlib.util.find_spec("py_mini_racer"):
     from py_mini_racer import MiniRacer

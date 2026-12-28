@@ -2,7 +2,7 @@
 
 Only when asked for. Everything here runs in the project folder after `ltk render`.
 
-**Page.** `ltk site --title "..." --blurb "..."` writes `web/index.html`: player, chapters, captions, clickable transcript, resume, and for a series a list where each video is a strip of its own frames, to scale, that plays from wherever it is clicked. Settings holds six themes, all dark (`assets/site/themes.css`; T goes to the next).
+**Page.** `ltk site --title "..." --blurb "..."` writes `web/index.html`: player, contents, captions, clickable transcript, resume, and for a series a list where each video is a strip of its own frames, to scale, that plays from wherever it is clicked. The contents, next to the player, list every video with its sections (the open one unfolded, the others on a click), then the quiz and its exams. A section's name is its `@scene(title=...)`, so it should tell someone who hasn't watched yet what's in there. Settings holds six themes, all dark (`assets/site/themes.css`; T goes to the next).
 `ltk serve` opens it locally, with a chat box when an Anthropic API key is available (never print or copy the key). The command also
 prints the file batches to publish as an artifact, if the user wants a link. `ltk youtube name=url` plays an upload instead of the local file.
 A series: render every part into the same `out/`, then `ltk site part1 part2 ...`.

@@ -58,15 +58,26 @@ h1 { font: 400 clamp(36px, 5.2vw, 60px)/1.08 var(--type); text-wrap: balance; }
 .now h2 { font: 400 28px/1.15 var(--type); text-wrap: balance; margin-bottom: 4px; }
 .now .sub { color: var(--soft); }
 .now .meta { font-style: italic; }
-.now { margin-bottom: 18px; }
-.chapters button, .leader { width: 100%; display: flex; align-items: baseline; gap: 8px; text-align: left; background: none; border: 0; padding: 3px 0; }
-.chapters button > span { text-wrap: pretty; padding: 0 4px; margin-left: -4px; }
-.chapters button::after { content: ""; order: 1; flex: 1 0 18px; height: 3px; align-self: flex-end; margin-bottom: .42em;
+.now { margin-top: 14px; }
+
+/* contents: every video of the page with its sections, as at the front of a book */
+.toc h2 { font: 700 20px/1.3 var(--type); margin-bottom: 8px; }
+.toc h3 { font: italic 400 18px/1.45 var(--type); color: var(--soft); margin-top: 14px; }
+.toc .row { width: 100%; display: flex; align-items: baseline; gap: 8px; text-align: left; background: none; border: 0; padding: 3px 0; }
+.toc .row > span { text-wrap: pretty; padding: 0 4px; margin-left: -4px; }
+.toc .row::after { content: ""; order: 1; flex: 1 0 18px; height: 3px; align-self: flex-end; margin-bottom: .42em;
   background: radial-gradient(circle at 1.2px 1.5px, var(--soft) 1px, transparent 1.3px) 0 0 / 8px 3px repeat-x; }
-.chapters time { order: 2; align-self: flex-end; font-variant-numeric: tabular-nums; font-style: normal; }
-.chapters button:hover > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.chapters button[aria-current="true"] > span { background: var(--mark); color: var(--on-mark); }
-.chapters .q > span { font-style: italic; margin-left: 1em; }
+.toc .row > time, .toc .row > i { order: 2; align-self: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; font-style: normal; }
+.toc .row > i { color: var(--soft); }
+.toc .row:hover > span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.toc .row[aria-current="true"] > span { background: var(--mark); color: var(--on-mark); }
+.toc .q > span { font-style: italic; margin-left: 1em; }
+.toc .vid { display: grid; grid-template-columns: 1.5rem 1.4rem minmax(0, 1fr); align-items: baseline; }
+.toc .vid > ol { grid-column: 3; margin-bottom: 10px; }
+.toc .fold { background: none; border: 0; padding: 3px 0; text-align: left; color: var(--soft); }
+.toc .fold::before { content: ""; display: inline-block; border: 5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+.toc .fold[aria-expanded="true"]::before { transform: rotate(90deg); }
+.toc .fold:hover { color: var(--ink); }
 
 details.tx { margin-top: 14px; }
 details.tx summary { cursor: pointer; width: fit-content; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -206,6 +217,7 @@ details.tx summary { cursor: pointer; width: fit-content; text-decoration: under
         <div class="tl" id="tl" role="presentation"></div>
         <p class="at"><span id="where"></span><span id="clock"></span></p>
         <p class="meta" id="status" hidden></p>
+        <div class="now"><h2 id="nowtitle"></h2><p class="sub" id="nowsub"></p><p class="meta" id="nowmeta"></p></div>
         <section class="cp" id="cp" hidden aria-live="polite" aria-label="Checkpoint"></section>
         <details class="tx" id="tx"><summary>Narration</summary><div class="txb" id="txb"></div></details>
         <section class="chat" id="chat" hidden aria-label="Ask about this video">
@@ -217,9 +229,8 @@ details.tx summary { cursor: pointer; width: fit-content; text-decoration: under
           <p class="note" id="chatnote"></p>
         </section>
       </section>
-      <section class="side" aria-label="Contents">
-        <div class="now"><h2 id="nowtitle"></h2><p class="sub" id="nowsub"></p><p class="meta" id="nowmeta"></p></div>
-        <ol class="chapters" id="ch" aria-label="Sections"></ol>
+      <section class="side">
+        <nav class="toc" aria-labelledby="toch"><h2 id="toch">Contents</h2><div id="toc"></div></nav>
         <p class="keys"><kbd>k</kbd> plays and pauses, <kbd>j</kbd> and <kbd>l</kbd> jump ten seconds, <kbd>n</kbd> and <kbd>p</kbd> change the video, <kbd>c</kbd> shows captions, <kbd>t</kbd> changes the theme.</p>
       </section>
     </div>
@@ -501,7 +512,7 @@ function closeCheckpoint(done) {
   cpOpen = null;
   $('#cp').hidden = true;
   overlay(null);
-  renderChapters(cur);
+  renderToc();
   renderShelf();
   tick();
 }
@@ -705,15 +716,44 @@ function renderShelf() {
   }).join('')}</ol></section>`).join('');
 }
 
-function renderChapters(e) {
+function renderTimeline(e) {
   const ch = e.chapters || [];
   const T = e.duration || 1;
   $('#tl').innerHTML = '<b class="done" id="played"></b>' + ch.slice(1).map(c => `<i class="cutm" style="left:${(100 * c.t / T).toFixed(3)}%"></i>`).join('')
     + cpList(e).map(c => `<b class="cpn" style="left:${(100 * c.t / T).toFixed(3)}%">?</b>`).join('') + '<i class="head" id="head"></i>';
-  const rows = ch.map((c, i) => ({ t: c.t, html: `<li><button type="button" data-t="${c.t}" data-ci="${i}"><span>${esc(c.label)}</span><time>${fmt(c.t)}</time></button></li>` }))
-    .concat(cpList(e).map(c => ({ t: c.t + .001, html: `<li><button type="button" class="q" data-t="${c.t}" data-cp="${esc(c.id)}"><span title="${esc(c.prompt)}">${isDone(c.id) ? 'You did this one' : 'Your turn'}</span><time>${fmt(c.t)}</time></button></li>` })))
-    .sort((a, b) => a.t - b.t);
-  $('#ch').innerHTML = rows.map(r => r.html).join('');
+}
+
+/* ---------------- contents: every video with its sections, then the quiz ----------------
+   The open video is unfolded, and any other can be, to see what's in it without leaving the one that plays. Drawn once
+   per tab: opening a video only changes the marks, so the list keeps its place and the keyboard its focus. */
+const folds = new Map();  // what the viewer folded or unfolded, by stem
+const unfolded = e => folds.has(e.stem) ? folds.get(e.stem) : !!cur && cur.stem === e.stem;
+const long = s => s < 60 ? fmt(s) : `${Math.round(s / 60)} min`;  // a video's length, not to be read as a time to jump to
+function sections(e) {
+  const at = `data-stem="${esc(e.stem)}"`;
+  return (e.chapters || []).map((c, i) => ({ t: c.t, html: `<li><button type="button" class="row" ${at} data-t="${c.t}" data-ci="${i}"><span>${esc(c.label)}</span><time>${fmt(c.t)}</time></button></li>` }))
+    .concat(cpList(e).map(c => ({ t: c.t + .001, html: `<li><button type="button" class="row q" ${at} data-t="${c.t}" data-cp="${esc(c.id)}"><span title="${esc(c.prompt)}">${isDone(c.id) ? 'You did this one' : 'Your turn'}</span><time>${fmt(c.t)}</time></button></li>` })))
+    .sort((a, b) => a.t - b.t).map(r => r.html).join('');
+}
+function renderToc() {
+  const kinds = [...new Set(VIDS.map(e => e.kind))], Q = bank().quiz;
+  const item = (e, i) => `<li class="vid"><button type="button" class="fold" data-stem="${esc(e.stem)}" aria-controls="in-${esc(e.stem)}" aria-label="Sections of ${esc(e.title)}"></button>
+    <span>${e.kind === 'video' ? i + 1 : e.n}</span><button type="button" class="row" data-stem="${esc(e.stem)}"><span>${e.html}</span><i>${long(e.duration)}</i></button>
+    <ol id="in-${esc(e.stem)}">${sections(e)}</ol></li>`;
+  const quizRow = (at, title, n) => `<li><button type="button" class="row" ${at}><span>${esc(title)}</span><i>${n} question${n === 1 ? '' : 's'}</i></button></li>`;
+  $('#toc').innerHTML = (VIDS.length === 1 && !SUBJ.length ? `<ol>${sections(VIDS[0])}</ol>`  // one video: its sections are the contents
+    : kinds.map(k => `${kinds.length > 1 ? `<h3>${esc(KINDS[k] || k)}</h3>` : ''}<ol>${VIDS.filter(e => e.kind === k).map(item).join('')}</ol>`).join(''))
+    + (Q ? `<h3>Practice</h3><ol>${quizRow('data-qopen="1"', Q.title || 'Quiz', Q.questions.length)}${(Q.exams || []).map((x, n) => quizRow(`data-xopen="${n}"`, x.title, x.ids.length)).join('')}</ol>` : '');
+  $('.toc').hidden = !$('#toc').firstChild;
+  markToc();
+}
+function markToc() {  // which video is open, and which are unfolded
+  document.querySelectorAll('#toc .vid').forEach(li => {
+    const [fold, , row, list] = li.children, e = VIDS.find(x => x.stem === row.dataset.stem), on = unfolded(e);
+    fold.setAttribute('aria-expanded', String(on));
+    row.setAttribute('aria-current', String(!!cur && cur.stem === e.stem));
+    list.hidden = !on;
+  });
 }
 
 const capTrack = video.addTextTrack('captions', 'English', 'en');  // one track, refilled per video (cues are embedded)
@@ -742,7 +782,7 @@ function open(stem, t, play) {
   const e = VIDS.find(x => x.stem === stem) || VIDS[0];
   if (!e) {
     closeCheckpoint(false); cur = null; v.pause(); video.removeAttribute('src'); video.load(); overlay(null);
-    $('#nowmeta').textContent = ''; $('#nowsub').hidden = true; $('#tl').innerHTML = ''; $('#ch').innerHTML = '';
+    $('#nowmeta').textContent = ''; $('#nowsub').hidden = true; $('#tl').innerHTML = '';
     $('#nowtitle').hidden = false; $('#nowtitle').textContent = 'No videos here yet'; renderShelf(); renderChat(); return;
   }
   const same = cur && cur.stem === e.stem;
@@ -763,7 +803,9 @@ function open(stem, t, play) {
     $('#nowtitle').hidden = e.title === (D.heading || '');  // a page for one video already has it on top
     $('#nowsub').textContent = e.sub || '';
     $('#nowsub').hidden = !e.sub;
-    renderChapters(e);
+    renderTimeline(e);
+    folds.delete(e.stem);  // it unfolds, and folds again when another one opens
+    markToc();
     $('#where').textContent = sect(e, 0); $('#clock').textContent = fmt(e.duration);
     if ($('#tx').open) loadTranscript();
     if (chatCtl) chatCtl.abort();
@@ -900,7 +942,7 @@ function tick() {
   const ch = cur.chapters || [];
   let k = -1;
   ch.forEach((c, i) => { if (c.t <= t + .05) k = i; });
-  document.querySelectorAll('#ch button[data-ci]').forEach(b => b.setAttribute('aria-current', String(+b.dataset.ci === k)));
+  document.querySelectorAll('#toc [data-ci]').forEach(b => b.setAttribute('aria-current', String(b.dataset.stem === cur.stem && +b.dataset.ci === k)));
   if (cues && $('#tx').open) {
     const box = $('#txb'), i = cues.findIndex(c => c.a <= t && t < c.b), now = box.querySelector('.on'), el = i < 0 ? null : box.querySelector(`[data-i="${i}"]`);
     if (now !== el) {
@@ -961,11 +1003,17 @@ $('#shelf').addEventListener('pointermove', ev => {  // over a strip, the runnin
   li.querySelector('time').textContent = `${sect(e, u * e.duration)}, ${fmt(u * e.duration)}`;
 });
 $('#shelf').addEventListener('pointerleave', () => document.querySelectorAll('.film .here').forEach(x => { const li = x.closest('.film'); li.querySelector('time').textContent = fmt(VIDS.find(y => y.stem === li.dataset.stem).duration); x.remove(); }));
-$('#ch').addEventListener('click', ev => {
+$('#toc').addEventListener('click', ev => {  // a title opens its video where you left it; a section, at its start
   const b = ev.target.closest('button');
   if (!b) return;
-  const c = b.dataset.cp && cpList(cur).find(x => x.id === b.dataset.cp);
-  if (c) { jump(c.t, false); openCheckpoint(c); } else seek(+b.dataset.t);
+  if (b.dataset.qopen) return quizStart('all');
+  if (b.dataset.xopen) return xOpen(+b.dataset.xopen);
+  const e = VIDS.find(x => x.stem === b.dataset.stem), here = !!cur && cur.stem === e.stem;
+  if (b.matches('.fold')) { folds.set(e.stem, !unfolded(e)); return markToc(); }
+  const c = b.dataset.cp && cpList(e).find(x => x.id === b.dataset.cp), t = b.dataset.t == null ? null : +b.dataset.t;
+  if (here && t != null) jump(t, !c); else open(e.stem, t, !c);
+  if (c) return openCheckpoint(c);
+  try { $('.frame').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) { }
 });
 document.addEventListener('click', ev => {
   const b = ev.target.closest('[data-act]');
@@ -1049,6 +1097,7 @@ function setTab(slug, quiet) {  // quiet: the caller opens a video itself
   quizClose();
   quizBar();
   meta();
+  renderToc();
   if (!quiet) open(store.get(sk('last'), VIDS[0] && VIDS[0].stem), null, false);
 }
 function meta() {
@@ -1073,7 +1122,7 @@ if (SUBJ.length) {
   $('#tabs').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b && b.dataset.tab !== tab) setTab(b.dataset.tab); });
   const saved = store.get('tab', null);
   setTab(SUBJ.some(x => x.slug === saved) ? saved : SUBJ[0].slug, true);
-} else meta();
+} else { meta(); renderToc(); }
 if ((ALL.some(guideOf) || SUBJ.some(x => (x.files || []).length)) && window.claude && window.claude.use) {  // the downloads capability: Save the guide
   window.claude.use('downloads').then(x => { dl = x; renderShelf(); if (cpOpen) openCheckpoint(cpOpen); }).catch(() => { });
 }
